@@ -6,6 +6,13 @@ version's section.
 
 ## Unreleased
 
+### Fixed
+
+- **Double-clicking a remote branch of the checked out branch's name pulls it**, even when the
+  branch tracks another one. A `topic` made from `origin/main` tracks `main`, so double-clicking
+  `origin/topic` used to do nothing. It now pulls `origin/topic` into `topic`, as does its menu's
+  *Pull into topic*, and the branch keeps tracking what it did.
+
 ## 0.4.2 - 2026-12-01
 
 ### Added

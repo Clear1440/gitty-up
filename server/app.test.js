@@ -831,6 +831,28 @@ describe('syncing with the remote', () => {
     expect(pulled.behind).toBe(0);
   });
 
+  it('pulls from a remote branch of its name that the branch does not track', async () => {
+    // Made from origin/main, topic tracks main, so a plain pull would bring in main.
+    git(repo.work, 'switch', '-c', 'shared');
+    await writeAndCommit(repo.work, 'shared.txt', 'shared\n', 'Shared work');
+    git(repo.work, 'push', 'origin', 'shared');
+    git(repo.work, 'switch', '-c', 'topic', 'origin/main');
+    git(repo.work, 'branch', '-D', 'shared');
+    git(repo.work, 'push', 'origin', 'origin/shared:refs/heads/topic');
+    git(repo.work, 'fetch');
+
+    const { status } = await request('POST', `${repo.api}/pull`, {
+      mode: 'merge',
+      from: 'origin/topic',
+    });
+    expect(status).toBe(204);
+    expect(git(repo.work, 'log', '-1', '--format=%s')).toBe('Shared work');
+    expect(git(repo.work, 'rev-parse', '--abbrev-ref', 'topic@{upstream}')).toBe('origin/main');
+
+    const unknown = await request('POST', `${repo.api}/pull`, { mode: 'merge', from: 'origin/nope' });
+    expect(unknown.status).toBe(400);
+  });
+
   it('fetches every linked repository at once, reporting each one that fails', async () => {
     const other = path.join(repo.work, '..', 'other');
     git(path.dirname(other), 'clone', repo.remote, other);

@@ -726,12 +726,32 @@ export async function fetchAll(repoPath) {
   return { changed: (await readRefs(repoPath)) !== before };
 }
 
-export async function pull(repoPath, { mode = 'merge' } = {}) {
+/**
+ * Pulls into the checked out branch from its upstream, or with `from`, from that remote
+ * branch instead, by its full name such as origin/topic. A branch made from origin/main
+ * tracks main, so pulling origin/topic into it has to be asked for by name.
+ */
+export async function pull(repoPath, { mode = 'merge', from } = {}) {
   const flag = PULL_MODE_FLAGS[mode];
   if (!flag) throw ApiError.badRequest(`Unknown pull mode: ${mode}`);
+  const source = from === undefined ? [] : await findPullSource(repoPath, from);
   await reportingConflicts(repoPath, () =>
-    runGit(repoPath, ['pull', flag], { timeout: NETWORK_TIMEOUT_MS }),
+    runGit(repoPath, ['pull', flag, ...source], { timeout: NETWORK_TIMEOUT_MS }),
   );
+}
+
+/** The remote and branch git pull takes for a remote branch named as origin/topic. */
+async function findPullSource(repoPath, name) {
+  const { remote: remoteBranches } = await listBranchRefs(repoPath);
+  const target = remoteBranches.find((candidate) => candidate.name === name);
+  if (!target?.remote) throw ApiError.badRequest(`Unknown remote branch: ${name}`);
+  return [target.remote, GitRefHelper.toLocalRef(target.localName)];
+}
+
+/** Whether a remote branch, named as origin/topic, is known here. */
+export async function hasRemoteBranch(repoPath, name) {
+  const { remote } = await listBranchRefs(repoPath);
+  return remote.some((candidate) => candidate.name === name);
 }
 
 async function resolvePushRemote(repoPath, requested) {

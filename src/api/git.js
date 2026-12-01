@@ -71,7 +71,8 @@ export const gitApi = {
 
   // Syncing
   fetch: (id) => http.post(route(id, '/fetch')),
-  pull: (id, { mode }) => http.post(route(id, '/pull'), { mode }),
+  /** Pulls into the checked out branch from its upstream, or from the remote branch `from`. */
+  pull: (id, { mode, from }) => http.post(route(id, '/pull'), { mode, from }),
   /** `toUpstream` pushes into an upstream that belongs to another branch, on purpose. */
   push: (id, { force = false, remote, upstreamName, toUpstream } = {}) =>
     http.post(route(id, '/push'), { force, remote, upstreamName, toUpstream }),

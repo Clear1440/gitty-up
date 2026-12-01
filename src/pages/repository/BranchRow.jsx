@@ -74,7 +74,7 @@ export function BranchRow({ branch, label, kind, depth, selected }) {
             branch.isCurrent ? `${branch.name} (checked out)` : branch.name,
             describeUpstream(branch, kind),
             worktreePath && `Checked out in ${worktreePath}. Double-click to open it.`,
-            pullsInto && `${pullsInto} tracks it. Double-click to pull.`,
+            pullsInto && `Double-click to pull it into ${pullsInto}`,
             !branch.isCurrent && !worktreePath && !pullsInto && 'Double-click to check out',
           ]
             .filter(Boolean)
