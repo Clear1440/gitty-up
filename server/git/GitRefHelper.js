@@ -71,6 +71,15 @@ export class GitRefHelper {
     return PROTECTED_REMOTE_BRANCHES.has(localName.toLowerCase());
   }
 
+  /**
+   * Whether a local branch keeps its name: main, master, prod or production, or the one
+   * tracking its remote's default branch. `branch` is one from parseBranches. The client
+   * has the same rule in src/utils/BranchHelper.js.
+   */
+  static isFixedBranch(branch) {
+    return Boolean(branch.isDefault) || PROTECTED_REMOTE_BRANCHES.has(branch.name.toLowerCase());
+  }
+
   /** Whether a branch is a main line, by name: main or master. */
   static isMainBranch(name) {
     return MAIN_BRANCHES.includes(name);

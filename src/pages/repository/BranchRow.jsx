@@ -43,7 +43,7 @@ function describeUpstream(branch, kind) {
 export function BranchRow({ branch, label, kind, depth, selected }) {
   const navigate = useNavigate();
   const { repository } = useRepositoryContext();
-  const { items, checkout } = useBranchMenu(branch, kind);
+  const { items, checkout, pullsInto } = useBranchMenu(branch, kind);
   const worktreePath = otherWorktreeOf(branch, kind);
 
   // The time makes every click a new request, so a branch scrolled away from can be found again.
@@ -74,7 +74,8 @@ export function BranchRow({ branch, label, kind, depth, selected }) {
             branch.isCurrent ? `${branch.name} (checked out)` : branch.name,
             describeUpstream(branch, kind),
             worktreePath && `Checked out in ${worktreePath}. Double-click to open it.`,
-            !branch.isCurrent && !worktreePath && 'Double-click to check out',
+            pullsInto && `${pullsInto} tracks it. Double-click to pull.`,
+            !branch.isCurrent && !worktreePath && !pullsInto && 'Double-click to check out',
           ]
             .filter(Boolean)
             .join('\n')}

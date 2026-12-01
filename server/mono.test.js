@@ -411,9 +411,11 @@ describe('branch actions', () => {
   });
 
   it('renames the checked out branch everywhere, keeping its history, and follows it', async () => {
+    await request('POST', `${mono.route}/branches`, { name: 'topic' });
+    git(mono.api.work, 'push', '--set-upstream', 'origin', 'topic');
     const heads = [mono.api, mono.web, mono.docs].map(({ work }) => git(work, 'rev-parse', 'HEAD'));
     const { status } = await request('POST', `${mono.route}/branches/rename`, {
-      name: 'main',
+      name: 'topic',
       newName: 'trunk',
     });
     expect(status).toBe(204);
@@ -423,7 +425,17 @@ describe('branch actions', () => {
     );
     expect((await getStatus()).branch).toBe('trunk');
     // The upstream goes with it, so it still pulls from where it did.
-    expect(git(mono.api.work, 'rev-parse', '--abbrev-ref', 'trunk@{upstream}')).toBe('origin/main');
+    expect(git(mono.api.work, 'rev-parse', '--abbrev-ref', 'trunk@{upstream}')).toBe('origin/topic');
+  });
+
+  it('renames a main line nowhere', async () => {
+    const { status, body } = await request('POST', `${mono.route}/branches/rename`, {
+      name: 'main',
+      newName: 'trunk',
+    });
+    expect(status).toBeGreaterThanOrEqual(400);
+    expect(body.error.message).toContain('No branch was renamed');
+    expect(allBranches()).toEqual(['main', 'main', 'main']);
   });
 
   it('renames a branch in left out repositories too, so the names stay together', async () => {

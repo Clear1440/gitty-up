@@ -111,15 +111,22 @@ function parseTracking(track) {
   };
 }
 
-/** Parses `git for-each-ref` output produced with BRANCH_FORMAT. */
+/**
+ * Parses `git for-each-ref` output produced with BRANCH_FORMAT. `isDefault` marks the
+ * branch a remote's HEAD points at, such as origin/main, and the local branch tracking it.
+ */
 export function parseBranches(output, remoteNames) {
   const branches = { local: [], remote: [] };
+  const defaults = new Set();
 
   for (const line of output.split('\n').filter(Boolean)) {
     const [ref, shortHash, upstream, track, head, date, author, subject, symref, worktreePath] =
       line.split('\0');
-    // Skip aliases such as refs/remotes/origin/HEAD.
-    if (symref) continue;
+    // Aliases such as refs/remotes/origin/HEAD only say which branch is the remote's default.
+    if (symref) {
+      if (GitRefHelper.isRemoteRef(symref)) defaults.add(GitRefHelper.fromRemoteRef(symref));
+      continue;
+    }
 
     const lastCommit = { shortHash, date, author, subject };
     if (GitRefHelper.isLocalRef(ref)) {
@@ -138,6 +145,9 @@ export function parseBranches(output, remoteNames) {
       branches.remote.push({ name, remote, localName, lastCommit });
     }
   }
+  // The alias can come before or after the branch it points at, so they are marked last.
+  for (const branch of branches.local) branch.isDefault = defaults.has(branch.upstream);
+  for (const branch of branches.remote) branch.isDefault = defaults.has(branch.name);
   return branches;
 }
 

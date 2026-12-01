@@ -38,6 +38,14 @@ export class BranchHelper {
     return Boolean(localName) && PROTECTED_REMOTE_BRANCHES.has(localName.toLowerCase());
   }
 
+  /**
+   * Whether a local branch keeps its name: main, master, prod or production, or the one
+   * tracking its remote's default branch. The server has the same rule and the final say.
+   */
+  static isFixedBranch(branch) {
+    return Boolean(branch.isDefault) || BranchHelper.isProtectedOnRemote(branch.name);
+  }
+
   /** Whether an upstream such as origin/main names a protected branch on its remote. */
   static isProtectedUpstream(upstream) {
     if (!upstream) return false;

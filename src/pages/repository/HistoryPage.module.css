@@ -60,6 +60,16 @@
   min-width: min-content;
 }
 
+/* A date and time is longer than "3 days ago". A width the user dragged still wins. */
+.table.withDates {
+  grid-template-columns:
+    var(--history-graph, auto)
+    var(--history-author, 132px)
+    minmax(160px, 1fr)
+    var(--history-time, 136px)
+    var(--history-sha, 72px);
+}
+
 .columnHeadings,
 .list,
 .commit {
@@ -98,6 +108,27 @@
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* A heading that switches how its column reads. It looks like the others until hovered. */
+.columnToggle {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.columnToggle:hover {
+  color: var(--color-text);
+}
+
+.columnToggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
 /* Puts the edge in the middle of the gap between two columns. */

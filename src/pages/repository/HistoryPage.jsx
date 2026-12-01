@@ -21,6 +21,7 @@ import { StashSelection, UNCOMMITTED, paths } from '../../paths.js';
 import { useBranches, useCommits, usePullRequests, useStashes } from '../../queries/git.js';
 import { KeyboardHelper } from '../../utils/KeyboardHelper.js';
 import { TextHelper } from '../../utils/TextHelper.js';
+import { useTimeStyle } from '../../utils/useTimeStyle.js';
 import { CommitHelper } from './CommitHelper.js';
 import { PullRequestHelper } from './PullRequestHelper.js';
 import { layoutCommitGraph } from './history/commitGraph.js';
@@ -62,10 +63,21 @@ const PANE_LIMITS = { width: { min: 280, max: 1400 } };
 // How far back to page through history for a branch, before leaving it to the user.
 const MAX_COMMITS_SEARCHED = 2_000;
 
-function ColumnHeading({ title, label = title, handle }) {
+function ColumnHeading({ title, label = title, handle, hint, onClick }) {
   return (
     <div className={styles.columnHeading}>
-      <span className={styles.columnTitle}>{title}</span>
+      {onClick ? (
+        <button
+          type="button"
+          className={clsx(styles.columnTitle, styles.columnToggle)}
+          title={hint}
+          onClick={onClick}
+        >
+          {title}
+        </button>
+      ) : (
+        <span className={styles.columnTitle}>{title}</span>
+      )}
       {handle && (
         <ResizeHandle className={styles.columnHandle} label={`Resize ${label}`} {...handle} />
       )}
@@ -79,12 +91,19 @@ function ColumnHeading({ title, label = title, handle }) {
  * commit message has no size of its own: it takes whatever the others leave.
  */
 function ColumnHeadings({ handleFor }) {
+  const [timeStyle, toggleTimeStyle] = useTimeStyle();
   return (
     <div className={styles.columnHeadings}>
       <ColumnHeading title="Branch" handle={handleFor('graph')} />
       <ColumnHeading title="Author" handle={handleFor('author')} />
       <ColumnHeading title="Commit message" />
-      <ColumnHeading title="Time" handle={handleFor('time', 'left')} />
+      <ColumnHeading
+        title={timeStyle === 'absolute' ? 'Date' : 'Time'}
+        label="Time"
+        hint={timeStyle === 'absolute' ? 'Show how long ago instead' : 'Show dates instead'}
+        onClick={toggleTimeStyle}
+        handle={handleFor('time', 'left')}
+      />
       <ColumnHeading title="SHA" handle={handleFor('sha', 'left')} />
     </div>
   );
@@ -427,6 +446,7 @@ export function HistoryPage() {
   const graphRowOffset = showUncommitted ? 1 : 0;
   const tableRef = useRef(null);
   const { style, handleFor } = useResizableSizes(tableRef, 'history', COLUMN_LIMITS);
+  const [timeStyle] = useTimeStyle();
   const layoutRef = useRef(null);
   const pane = useResizableSizes(layoutRef, 'commit-pane', PANE_LIMITS);
 
@@ -614,7 +634,11 @@ export function HistoryPage() {
               </>
             )}
           </header>
-          <div ref={tableRef} className={styles.table} style={style}>
+          <div
+            ref={tableRef}
+            className={clsx(styles.table, timeStyle === 'absolute' && styles.withDates)}
+            style={style}
+          >
             <ColumnHeadings handleFor={handleFor} />
             <GraphTooltipArea>
               <ol className={styles.list}>

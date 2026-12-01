@@ -6,6 +6,20 @@ version's section.
 
 ## Unreleased
 
+### Added
+
+- **Dates or "how long ago", your pick.** Click the Time heading in the history to show
+  each commit's date and time instead, everywhere in the app. Click it again to go back.
+- **Double-click the remote branch you track to pull.** With `main` checked out, double-clicking
+  `origin/main` pulls it in. Its menu has *Pull into main* too.
+
+### Changed
+
+- **Every repository in a mono repo gets its own color.** The colors share the whole rainbow
+  out evenly, so they no longer come round again past eight repositories.
+- **Main lines keep their names.** `main`, `master`, `prod`, `production` and the branch
+  tracking the remote's default branch can no longer be renamed.
+
 ## 0.4.1 - 2026-11-21
 
 ### Added
