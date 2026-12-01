@@ -28,6 +28,12 @@ export function removeTab(tabs, repositoryId) {
   return tabs.filter((tab) => tab.repositoryId !== repositoryId);
 }
 
+/** Closes every tab but one. Given an id no tab has, such as home's, it closes them all. */
+export function keepOnlyTab(tabs, repositoryId) {
+  const kept = tabs.filter((tab) => tab.repositoryId === repositoryId);
+  return kept.length === tabs.length ? tabs : kept;
+}
+
 /** The tab to show after closing one: the next tab, else the previous, else none. */
 export function findNeighbourTab(tabs, repositoryId) {
   const index = tabs.findIndex((tab) => tab.repositoryId === repositoryId);

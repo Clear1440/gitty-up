@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { StorageHelper } from '../utils/StorageHelper.js';
-import { moveTab, openTab, removeTab, rememberTab } from './tabsModel.js';
+import { keepOnlyTab, moveTab, openTab, removeTab, rememberTab } from './tabsModel.js';
 
 const STORAGE_KEY = 'gitty-up.tabs';
 
@@ -22,6 +22,7 @@ export function TabsProvider({ children }) {
       moveTab: (repositoryId, targetId, after) =>
         setTabs((current) => moveTab(current, repositoryId, targetId, after)),
       closeTab: (repositoryId) => setTabs((current) => removeTab(current, repositoryId)),
+      closeOtherTabs: (repositoryId) => setTabs((current) => keepOnlyTab(current, repositoryId)),
     }),
     [],
   );

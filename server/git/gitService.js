@@ -459,11 +459,12 @@ export async function getCommits(
 }
 
 export async function getSummary(repoPath) {
-  const [status, commits, branches, remoteUrl] = await Promise.all([
+  const [status, commits, branches, remoteUrl, isWorktree] = await Promise.all([
     getStatus(repoPath),
     getCommits(repoPath, { limit: 1 }),
     listBranchRefs(repoPath),
     getRemoteUrl(repoPath),
+    isLinkedWorktree(repoPath),
   ]);
   // A file both staged and unstaged counts once.
   const changedPaths = [...status.staged, ...status.unstaged, ...status.conflicted].map(
@@ -479,7 +480,25 @@ export async function getSummary(repoPath) {
     branchCount: branches.local.length,
     lastCommit: commits[0] ?? null,
     remoteUrl,
+    isWorktree,
   };
+}
+
+/**
+ * Whether the folder is a working tree added with `git worktree add`, rather than a
+ * repository's main one. Its .git is a file naming a folder in the main repository, and
+ * that folder has a commondir file. A submodule's .git is a file too, but without one.
+ */
+export async function isLinkedWorktree(repoPath) {
+  try {
+    const text = await fs.readFile(path.join(repoPath, '.git'), 'utf8');
+    const gitDir = /^gitdir:\s*(.+)$/m.exec(text)?.[1]?.trim();
+    if (!gitDir) return false;
+    return await FileSystemHelper.exists(path.join(path.resolve(repoPath, gitDir), 'commondir'));
+  } catch {
+    // A main working tree's .git is a folder, which cannot be read as a file.
+    return false;
+  }
 }
 
 /** The repository's tags, newest first, with the commit each points at. */
@@ -1938,3 +1957,6 @@ export async function unresolveConflict(repoPath, { filePath }) {
   if (conflicted.some((file) => file.path === filePath)) return;
   await runGitOnPaths(repoPath, ['checkout', '--merge', '--', filePath]);
 }
+
+/** Which git profile the repository is on, and the identity and signing that gives it. */
+export { applyProfile, getProfile } from './profiles.js';

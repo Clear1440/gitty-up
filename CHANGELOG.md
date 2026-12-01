@@ -8,6 +8,11 @@ version's section.
 
 ### Added
 
+- **A setup for `.gitty` scripts.** `setup` runs before every script, so it can activate a
+  virtual environment, pick a node version or set variables, and the script runs with whatever
+  it left. A script can opt out with `"setup": false`.
+- **Close other tabs.** Right-click a tab to close it or every tab but it. On the
+  Repositories tab, it closes them all.
 - **Dates or "how long ago", your pick.** Click the Time heading in the history to show
   each commit's date and time instead, everywhere in the app. Click it again to go back.
 - **Double-click the remote branch you track to pull.** With `main` checked out, double-clicking
@@ -15,6 +20,9 @@ version's section.
 
 ### Changed
 
+- **Worktrees get a group of their own.** A worktree in no group now shows under
+  **Worktrees** on the Repositories page, not Ungrouped. The section goes away with the last
+  of them.
 - **Every repository in a mono repo gets its own color.** The colors share the whole rainbow
   out evenly, so they no longer come round again past eight repositories.
 - **Main lines keep their names.** `main`, `master`, `prod`, `production` and the branch

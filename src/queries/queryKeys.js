@@ -34,6 +34,7 @@ export const queryKeys = {
   /** Inside `repository`, so a checkout rereads the branch's own .gitty file. */
   scripts: (id) => [ROOT, 'detail', id, 'scripts'],
   diff: (id, file) => [ROOT, 'detail', id, 'diff', file],
+  profile: (id) => [ROOT, 'detail', id, 'profile'],
   spanningBranches: (id) => [ROOT, 'detail', id, 'spanning-branches'],
   spanPlan: (id, branch) => [ROOT, 'detail', id, 'span-plan', branch],
   mergePreview: (id, source, target) => [ROOT, 'detail', id, 'merge-preview', source, target],

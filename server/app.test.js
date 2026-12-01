@@ -2080,6 +2080,14 @@ describe('worktrees', () => {
     const { body: branches } = await request('GET', `${repo.api}/branches`);
     const side = branches.local.find(({ name }) => name === 'side');
     expect(sameFolder(side.worktreePath, folder)).toBe(true);
+
+    // Linked, it is listed as a worktree, so the home page can put it with the others.
+    await request('POST', '/api/repositories', { path: folder });
+    const { body: listed } = await request('GET', '/api/repositories');
+    const isWorktree = (folderPath) =>
+      listed.find((entry) => entry.path && sameFolder(entry.path, folderPath)).summary.isWorktree;
+    expect(isWorktree(folder)).toBe(true);
+    expect(isWorktree(repo.work)).toBe(false);
   });
 
   it('checks out a remote branch with a local branch that tracks it', async () => {
@@ -2751,6 +2759,81 @@ describe('scripts from .gitty', () => {
     const stops = await run('Stops');
     expect(stops.exitCode).toBe(1);
     expect(stops.output.trim()).toBe('first');
+  });
+
+  it('runs the setup first and hands its environment to each script', async () => {
+    await fs.writeFile(
+      path.join(repo.work, 'show.js'),
+      'console.log(`file:${process.env.FROM_SETUP}`);\n',
+    );
+    await fs.writeFile(
+      path.join(repo.work, '.gitty'),
+      JSON.stringify({
+        setup: { shell: 'bash', command: ['echo setting up', 'export FROM_SETUP="set up"'] },
+        scripts: [
+          { name: 'Bash', shell: 'bash', command: 'echo "bash:$FROM_SETUP"' },
+          { name: 'System', command: 'node -e "console.log(`system:${process.env.FROM_SETUP}`)"' },
+          { name: 'File', path: 'show.js' },
+          { name: 'Bare', setup: false, command: 'node -e "console.log(`bare:${process.env.FROM_SETUP}`)"' },
+        ],
+      }),
+    );
+    const run = async (name) =>
+      (await request('POST', `${repo.api}/scripts/run`, { name })).body;
+
+    const listed = await request('GET', `${repo.api}/scripts`);
+    expect(listed.body.scripts.map(({ name, setup }) => [name, setup])).toEqual([
+      ['Bash', 'bash: echo setting up ; export FROM_SETUP="set up"'],
+      ['System', 'bash: echo setting up ; export FROM_SETUP="set up"'],
+      ['File', 'bash: echo setting up ; export FROM_SETUP="set up"'],
+      ['Bare', undefined],
+    ]);
+
+    const bash = await run('Bash');
+    expect(bash.exitCode).toBe(0);
+    expect(bash.output.trim().split(/\r?\n/)).toEqual(['setting up', 'bash:set up']);
+    expect((await run('System')).output).toContain('system:set up');
+    expect((await run('File')).output).toContain('file:set up');
+    expect((await run('Bare')).output.trim()).toBe('bare:undefined');
+  });
+
+  it('does not run the script when its setup fails', async () => {
+    await fs.writeFile(
+      path.join(repo.work, '.gitty'),
+      JSON.stringify({
+        setup: { shell: 'bash', command: ['echo before', 'exit 4'] },
+        scripts: [{ name: 'Never', shell: 'bash', command: 'echo never' }],
+      }),
+    );
+    const { body } = await request('POST', `${repo.api}/scripts/run`, { name: 'Never' });
+    expect(body.exitCode).toBe(4);
+    expect(body.output).toContain('before');
+    expect(body.output).toContain('Setup failed with exit code 4');
+    expect(body.output).not.toContain('never');
+  });
+
+  it.runIf(process.platform === 'win32')('runs a setup in PowerShell and cmd', async () => {
+    await fs.writeFile(
+      path.join(repo.work, '.gitty'),
+      JSON.stringify({
+        setup: { shell: 'powershell', command: "$env:FROM_SETUP = 'ps set'" },
+        scripts: [{ name: 'Cmd', shell: 'cmd', command: 'echo cmd:%FROM_SETUP%' }],
+      }),
+    );
+    const ps = (await request('POST', `${repo.api}/scripts/run`, { name: 'Cmd' })).body;
+    expect(ps.exitCode).toBe(0);
+    expect(ps.output.trim()).toBe('cmd:ps set');
+
+    await fs.writeFile(
+      path.join(repo.work, '.gitty'),
+      JSON.stringify({
+        setup: { shell: 'cmd', command: 'set "FROM_SETUP=cmd set"' },
+        scripts: [{ name: 'Ps', shell: 'powershell', command: 'Write-Output "ps:$env:FROM_SETUP"' }],
+      }),
+    );
+    const cmd = (await request('POST', `${repo.api}/scripts/run`, { name: 'Ps' })).body;
+    expect(cmd.exitCode).toBe(0);
+    expect(cmd.output.trim()).toBe('ps:cmd set');
   });
 
   it.runIf(process.platform === 'win32')('runs terminal commands in PowerShell', async () => {

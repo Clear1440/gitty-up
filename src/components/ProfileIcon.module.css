@@ -1,0 +1,15 @@
+.profileIcon {
+  position: relative;
+  display: inline-flex;
+  line-height: 1;
+}
+
+/* Sits on the icon's lower right corner, outlined so it reads apart from the icon. */
+.signed {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  color: var(--color-success);
+  font-size: 0.65em;
+  filter: drop-shadow(0 0 1px var(--color-bg)) drop-shadow(0 0 1px var(--color-bg));
+}

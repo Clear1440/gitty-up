@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { settingsApi } from '../api';
+import { invalidateProfiles } from './profiles.js';
 import { queryKeys } from './queryKeys.js';
 
 export function useSettings() {
@@ -49,6 +50,21 @@ export function useRegenerateMcpToken() {
   return useMutation({
     mutationFn: settingsApi.regenerateMcpToken,
     onSuccess: (settings) => queryClient.setQueryData(queryKeys.settings(), settings),
+  });
+}
+
+/**
+ * Saves the list of git profiles. Repositories on one that changed are rewritten by the
+ * server, so what each says it is on is read again.
+ */
+export function useSaveProfiles() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: settingsApi.setProfiles,
+    onSuccess: async (settings) => {
+      queryClient.setQueryData(queryKeys.settings(), settings);
+      await invalidateProfiles(queryClient);
+    },
   });
 }
 

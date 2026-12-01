@@ -29,7 +29,7 @@ import styles from './HomePage.module.css';
 import { LinkRepositoryDialog } from './LinkRepositoryDialog.jsx';
 import { RepositoryRow } from './RepositoryRow.jsx';
 import { RepositorySection } from './RepositorySection.jsx';
-import { buildSections, UNGROUPED, ungroupedSection } from './sections.js';
+import { buildSections, UNGROUPED, ungroupedSection, WORKTREES } from './sections.js';
 import { RepositoryListContext } from './useRepositoryList.js';
 import { RepositorySelectionContext, useRepositorySelection } from './useRepositorySelection.js';
 
@@ -156,13 +156,15 @@ export function HomePage() {
   if (isDraggingRepository && !sections.some((section) => section.id === UNGROUPED)) {
     sections.push(ungroupedSection());
   }
+  // With no groups and no worktrees there is nothing to tell apart, so no headings.
+  const showsSections = groups.length > 0 || sections.some((section) => section.id === WORKTREES);
   // A match inside a collapsed section must still be seen.
   const isCollapsed = (section) => !isSearching && collapsed.includes(section.id);
   // Rows that can be picked to open together: those on show that have a folder. A
   // repository in many groups shows more than once, but is picked only once.
   const selectableIds = ListHelper.unique(
     sections
-      .filter((section) => groups.length === 0 || !isCollapsed(section))
+      .filter((section) => !showsSections || !isCollapsed(section))
       .flatMap((section) => section.repositories)
       .filter((repository) => repository.path !== null)
       .map((repository) => repository.id),
@@ -202,8 +204,7 @@ export function HomePage() {
     if (sections.length === 0) {
       return <p className={styles.noMatches}>No repositories match “{search}”.</p>;
     }
-    // With no groups there is nothing to tell apart, so the list needs no heading.
-    if (groups.length === 0) {
+    if (!showsSections) {
       return (
         <div className={clsx(styles.list, condensed && styles.condensedList)}>
           {sections[0].repositories.map((repository) => (

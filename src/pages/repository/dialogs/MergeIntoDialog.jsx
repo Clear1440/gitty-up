@@ -13,7 +13,7 @@ import { MergePlan } from './MergePlan.jsx';
 export function MergeIntoDialog({ target, onClose }) {
   const { repository, status, run } = useRepositoryContext();
   const { data: branches } = useBranches(repository.id);
-  const [noFastForward, setNoFastForward] = useState(false);
+  const [noFastForward, setNoFastForward] = useState(true);
   const source = status.branch;
   const behind = findBehindBranches(branches?.local ?? [], [source, target]);
   const memberCount = status.mono?.members.length ?? 0;

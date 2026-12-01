@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findNeighbourTab, moveTab, openTab, rememberTab, removeTab } from './tabsModel.js';
+import { findNeighbourTab, keepOnlyTab, moveTab, openTab, rememberTab, removeTab } from './tabsModel.js';
 
 const tab = (repositoryId) => ({ repositoryId, path: `/${repositoryId}` });
 
@@ -52,6 +52,21 @@ describe('moveTab', () => {
 describe('removeTab', () => {
   it('removes only the given tab', () => {
     expect(removeTab([tab('a'), tab('b')], 'a')).toEqual([tab('b')]);
+  });
+});
+
+describe('keepOnlyTab', () => {
+  it('closes every other tab', () => {
+    expect(keepOnlyTab([tab('a'), tab('b'), tab('c')], 'b')).toEqual([tab('b')]);
+  });
+
+  it('closes them all for an id no tab has, such as home', () => {
+    expect(keepOnlyTab([tab('a'), tab('b')], 'home')).toEqual([]);
+  });
+
+  it('returns the same list when there is nothing to close', () => {
+    const tabs = [tab('a')];
+    expect(keepOnlyTab(tabs, 'a')).toBe(tabs);
   });
 });
 

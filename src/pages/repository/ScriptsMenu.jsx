@@ -25,7 +25,7 @@ function lastLines(output) {
   return lines.slice(-NOTIFICATION_LINES).join('\n');
 }
 
-function scriptItem({ name, description, runs, params }, disabled) {
+function scriptItem({ name, description, runs, setup, params }, disabled) {
   return {
     key: name,
     disabled,
@@ -34,7 +34,9 @@ function scriptItem({ name, description, runs, params }, disabled) {
         {/* The ellipsis says a form comes first, as for any other command that asks. */}
         <span className={styles.itemName}>{params?.length > 0 ? `${name}…` : name}</span>
         {description && <span className={styles.itemDetail}>{description}</span>}
-        <code className={styles.itemRuns}>{runs}</code>
+        <code className={styles.itemRuns} title={setup ? `Runs after the setup: ${setup}` : undefined}>
+          {runs}
+        </code>
       </div>
     ),
   };

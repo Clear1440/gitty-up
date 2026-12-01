@@ -808,3 +808,30 @@ export async function createPatch() {
 export async function applyPatch() {
   throw ApiError.badRequest('Open the repository on its own to apply a patch.');
 }
+
+/**
+ * The profile every repository here is on. When they differ, `profileId` is null and
+ * `mixed` says so, and the identity is given only where they all agree.
+ */
+export async function getProfile(mono) {
+  const profiles = await readEach(mono.members, ({ path }) => git.getProfile(path));
+  const shared = (field) => {
+    const values = new Set(profiles.map((profile) => profile[field]));
+    return values.size === 1 ? [...values][0] : null;
+  };
+  const mixed = new Set(profiles.map(({ profileId }) => profileId)).size > 1;
+  return {
+    profileId: shared('profileId'),
+    mixed,
+    userName: shared('userName'),
+    userEmail: shared('userEmail'),
+    sign: profiles.length > 0 && profiles.every(({ sign }) => sign),
+  };
+}
+
+export async function applyProfile(mono, profile) {
+  await forEachMember(mono.members, ({ path }) => git.applyProfile(path, profile), {
+    doneIn: 'Switched profile in',
+    nextStep: 'Fix that, then pick the profile again.',
+  });
+}

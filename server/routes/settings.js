@@ -2,11 +2,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Router } from 'express';
 import { ApiError } from '../errors.js';
+import { applyProfile, getProfile, toProfiles, writesSameConfig } from '../git/profiles.js';
+import { GIT_CONCURRENCY } from '../git/runGit.js';
 import { RepositoryStore } from '../store/repositoryStore.js';
 import { ACCESS_LEVELS } from '../mcp/mcpServer.js';
 import { createMcpToken, ensureMcpToken } from '../mcp/mcpToken.js';
 import { isRepositoryScope } from '../mcp/repositoryScope.js';
 import { mcpUrl } from './mcp.js';
+import { AsyncHelper } from '../utils/AsyncHelper.js';
 import { FileSystemHelper } from '../utils/FileSystemHelper.js';
 import { ValidationHelper } from '../utils/ValidationHelper.js';
 
@@ -55,7 +58,7 @@ function isSameFolder(a, b) {
  */
 async function describe(settings, request) {
   if ((await settings.get()).mcp.enabled) await ensureMcpToken(settings);
-  const { appearance, mcp } = await settings.get();
+  const { appearance, mcp, profiles } = await settings.get();
   const dataDir = await settings.dataDir();
   return {
     dataDir,
@@ -63,6 +66,7 @@ async function describe(settings, request) {
     isDefaultDataDir: isSameFolder(dataDir, settings.defaultDataDir),
     appearance,
     mcp: { ...mcp, token: mcp.enabled ? mcp.token : null, url: mcpUrl(request) },
+    profiles,
   };
 }
 
@@ -91,6 +95,32 @@ async function moveData(from, to) {
     throw ApiError.badRequest(`Cannot write to ${to}.`);
   }
   return 'copied';
+}
+
+/**
+ * Brings every linked repository on a profile that was edited or deleted up to date: an
+ * edited one is written again, and a deleted one taken out, back to the global config.
+ * A repository that can't be read, such as one whose folder is gone, is left as it is.
+ */
+async function refreshProfiledRepositories(store, before, after) {
+  // A new name or icon changes nothing in git, so only the config a profile writes counts.
+  const unchanged = (profile) => {
+    const now = after.find(({ id }) => id === profile.id);
+    return now && writesSameConfig(now, profile);
+  };
+  const changedIds = new Set(before.filter((profile) => !unchanged(profile)).map(({ id }) => id));
+  if (changedIds.size === 0) return;
+
+  const linked = (await store.list()).filter((repository) => repository.path);
+  await AsyncHelper.mapWithLimit(linked, GIT_CONCURRENCY, async ({ path: repoPath }) => {
+    try {
+      const { profileId } = await getProfile(repoPath);
+      if (!changedIds.has(profileId)) return;
+      await applyProfile(repoPath, after.find(({ id }) => id === profileId) ?? null);
+    } catch {
+      // Not readable now. Picking the profile again there will catch it up.
+    }
+  });
 }
 
 export function createSettingsRouter({ settings, store }) {
@@ -162,6 +192,18 @@ export function createSettingsRouter({ settings, store }) {
   router.post('/mcp/token', async (request, response) => {
     const current = (await settings.get()).mcp;
     await settings.update({ mcp: { ...current, token: createMcpToken() } });
+    response.json(await describe(settings, request));
+  });
+
+  /**
+   * Replaces the list of git profiles. A new one comes without an id and is given one.
+   * Repositories on a profile that changed or went are brought up to date with it.
+   */
+  router.put('/profiles', async (request, response) => {
+    const profiles = toProfiles(request.body?.profiles);
+    const before = (await settings.get()).profiles;
+    await settings.update({ profiles });
+    await refreshProfiledRepositories(store, before, profiles);
     response.json(await describe(settings, request));
   });
 
