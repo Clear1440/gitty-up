@@ -404,7 +404,9 @@ function createGitRouter(settings) {
   router.post('/fetch', async (request, response) => {
     response.json(await request.service.fetchAll(request.target));
   });
-  action(router, '/pull', (service, target, { mode }) => service.pull(target, { mode }));
+  action(router, '/pull', (service, target, { mode, from }) =>
+    service.pull(target, { mode, from: ValidationHelper.optionalString(from, 'from') }),
+  );
   action(router, '/push', (service, target, { force, remote, upstreamName, toUpstream }) =>
     service.push(target, {
       force: force === true,

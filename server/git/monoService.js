@@ -447,6 +447,16 @@ export async function fetchAll(mono) {
 }
 
 export async function pull(mono, options) {
+  if (options.from !== undefined) {
+    // A remote branch can be on only some of the repositories, which pull from it alone.
+    const found = await Promise.all(
+      mono.members.map(({ path }) => git.hasRemoteBranch(path, options.from)),
+    );
+    const holding = mono.members.filter((_member, index) => found[index]);
+    if (holding.length === 0) throw ApiError.badRequest(`Unknown remote branch: ${options.from}`);
+    await forEachMember(holding, ({ path }) => git.pull(path, options));
+    return;
+  }
   const results = await readStatuses(mono.members);
   // A branch that was never pushed has nothing to pull, which is no reason to fail.
   const tracking = results.filter(({ status }) => status.upstream).map(({ member }) => member);

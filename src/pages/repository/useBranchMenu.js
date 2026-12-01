@@ -51,8 +51,8 @@ function usePullRequestItems(branch, kind) {
 /**
  * What can be done with a branch, wherever it is shown. `kind` is 'local' or 'remote',
  * and `branch` is one from useBranches. Gives the menu's `items`, and `checkout` too,
- * which for the checked out branch's own upstream pulls instead: `pullsInto` names the
- * branch it pulls into then.
+ * which for the checked out branch's upstream, or a remote branch of its name, pulls
+ * instead: `pullsInto` names the branch it pulls into then.
  */
 export function useBranchMenu(branch, kind) {
   const navigate = useNavigate();
@@ -71,12 +71,15 @@ export function useBranchMenu(branch, kind) {
   // Git checks a branch out in one working tree at a time, so one taken there opens there.
   const worktreePath = !isRemote && !branch.isCurrent ? branch.worktreePath : null;
 
-  // The remote branch the checked out one tracks is already checked out, through it, so
-  // opening it brings in what it has instead.
+  // The remote branch the checked out one tracks, or one of the same name, is already
+  // checked out through it, so opening it brings in what it has instead. One that isn't
+  // tracked, as when the branch was made from origin/main, is pulled from by name.
+  const isUpstream = !status.upstreamGone && status.upstream === branch.name;
   const pullsInto =
-    isRemote && status.branch && !status.upstreamGone && status.upstream === branch.name
+    isRemote && status.branch && (isUpstream || status.branch === branch.localName)
       ? status.branch
       : null;
+  const pull = () => run('pull', isUpstream ? { mode: 'merge' } : { mode: 'merge', from: branch.name });
 
   const switchTo = () => {
     if (branch.isCurrent || blocked) return;
@@ -85,7 +88,7 @@ export function useBranchMenu(branch, kind) {
   };
 
   const checkout = () => {
-    if (pullsInto && !blocked) run('pull', { mode: 'merge' });
+    if (pullsInto && !blocked) pull();
     else switchTo();
   };
 
@@ -135,7 +138,7 @@ export function useBranchMenu(branch, kind) {
             key: 'pull',
             label: `Pull into ${pullsInto}`,
             disabled: blocked,
-            onClick: () => run('pull', { mode: 'merge' }),
+            onClick: pull,
           },
         ]
       : []),
