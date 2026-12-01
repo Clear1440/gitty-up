@@ -6,6 +6,20 @@ version's section.
 
 ## Unreleased
 
+### Added
+
+- **A setup for `.gitty` scripts.** `setup` runs before every script, so it can activate a
+  virtual environment, pick a node version or set variables, and the script runs with whatever
+  it left. A script can opt out with `"setup": false`.
+- **Close other tabs.** Right-click a tab to close it or every tab but it. On the
+  Repositories tab, it closes them all.
+
+### Changed
+
+- **Worktrees get a group of their own.** A worktree in no group now shows under
+  **Worktrees** on the Repositories page, not Ungrouped. The section goes away with the last
+  of them.
+
 ## 0.4.1 - 2026-11-21
 
 ### Added

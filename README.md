@@ -360,6 +360,29 @@ output. The file is JSON:
 - Scripts get `GITTY_REPO_PATH` and `GITTY_SCRIPT_NAME` in their environment, and stop after 10
   minutes.
 
+### Setup
+
+`setup` runs before every script, to get the terminal ready: activate a virtual environment,
+pick a node version, set variables. Whatever it leaves in the environment is what the script
+runs with, whichever shell or file the script uses:
+
+```json
+{
+  "setup": { "shell": "bash", "command": ["source .venv/bin/activate", "export APP_ENV=dev"] },
+  "scripts": [
+    { "name": "Test", "command": "pytest" },
+    { "name": "Clean", "command": "git clean -n", "setup": false }
+  ]
+}
+```
+
+- `setup` is a command, a list of them, or an object with a `command` and an optional `shell`,
+  as for a script. It stops at the first command that fails, and then the script does not run.
+- Its output shows in the console before the script's, as part of the same run, and the
+  10-minute limit covers both.
+- A setup in a `.gitty` file replaces one it inherits through `extends`.
+- A script with `"setup": false` runs without it.
+
 ### Parameters
 
 A script can ask for values before it runs. Picking it opens a form, which remembers the last

@@ -84,9 +84,10 @@ function toScript(entry, { location, repoPath, fallbackName }) {
   }
   if (spec.shell !== undefined) {
     if (!commands) throw new Error('A "shell" only applies to a "command".');
-    if (!SHELLS.includes(spec.shell)) {
-      throw new Error(`"shell" must be one of ${SHELLS.join(', ')}.`);
-    }
+    checkShell(spec.shell);
+  }
+  if (spec.setup !== undefined && typeof spec.setup !== 'boolean') {
+    throw new Error('A script\'s "setup" must be true or false.');
   }
 
   const params = parseParams(spec.params);
@@ -107,8 +108,32 @@ function toScript(entry, { location, repoPath, fallbackName }) {
     shell: spec.shell,
     args: spec.args ?? [],
     params,
+    skipSetup: spec.setup === false,
     source: location,
   };
+}
+
+function checkShell(shell) {
+  if (!SHELLS.includes(shell)) throw new Error(`"shell" must be one of ${SHELLS.join(', ')}.`);
+}
+
+/**
+ * Turns a config's `setup` into the commands that run before each of its scripts. What
+ * they leave in the environment, such as a PATH entry, an activated virtual environment
+ * or an nvm version, is what the script then runs with. It is a command, a list of them,
+ * or an object with a `command` and an optional `shell`.
+ */
+function toSetup(value, location) {
+  const spec = typeof value === 'string' || Array.isArray(value) ? { command: value } : value;
+  if (!spec || typeof spec !== 'object') {
+    throw new Error('"setup" must be a command, a list of commands, or an object with a "command".');
+  }
+  const commands = toCommands(spec.command);
+  if (!commands) throw new Error('"setup" needs a "command".');
+  if (spec.shell !== undefined) checkShell(spec.shell);
+  // Setup asks for nothing itself, so it has no parameters to fill in.
+  checkPlaceholders(commands, []);
+  return { commands, shell: spec.shell, source: location };
 }
 
 /** A command as a list of lines to run in order, or null when there is none. */
@@ -137,17 +162,18 @@ function scriptEntries(scripts) {
 
 /**
  * Reads the config at `location` and everything it extends. Shared configs come first,
- * so a script here replaces an inherited one of the same name. Problems are collected in
+ * so a script here replaces an inherited one of the same name, and a setup here replaces
+ * an inherited one. Problems are collected in
  * `errors` rather than thrown: one broken shared config should not hide the rest.
  */
 async function loadConfig(location, { repoPath, errors, chain, depth }) {
   if (chain.includes(location)) {
     errors.push(`${location} extends itself through ${chain.at(-1)}.`);
-    return [];
+    return NOTHING;
   }
   if (depth > MAX_DEPTH) {
     errors.push(`Stopped following "extends" after ${MAX_DEPTH} levels, at ${location}.`);
-    return [];
+    return NOTHING;
   }
 
   let config;
@@ -156,10 +182,11 @@ async function loadConfig(location, { repoPath, errors, chain, depth }) {
   } catch (error) {
     const reason = error.code === 'ENOENT' ? `${location} does not exist.` : error.message;
     errors.push(depth === 0 ? reason : `Could not load shared config: ${reason}`);
-    return [];
+    return NOTHING;
   }
 
   const scripts = new Map();
+  let setup = null;
   const add = (script) => {
     // Deleting first moves an override to where the overriding config lists it.
     scripts.delete(script.name);
@@ -177,7 +204,16 @@ async function loadConfig(location, { repoPath, errors, chain, depth }) {
       chain: [...chain, location],
       depth: depth + 1,
     });
-    inherited.forEach(add);
+    inherited.scripts.forEach(add);
+    setup = inherited.setup ?? setup;
+  }
+
+  if (config.setup !== undefined && config.setup !== null) {
+    try {
+      setup = toSetup(config.setup, location);
+    } catch (error) {
+      errors.push(`${location}: ${error.message}`);
+    }
   }
 
   let entries = [];
@@ -194,30 +230,37 @@ async function loadConfig(location, { repoPath, errors, chain, depth }) {
     }
   }
 
-  return [...scripts.values()];
+  return { scripts: [...scripts.values()], setup };
 }
+
+const NOTHING = { scripts: [], setup: null };
 
 /**
  * The scripts a repository's .gitty file offers, with every shared config it extends
- * merged in. Resolves `{ found: false }` when the repository has no .gitty file.
+ * merged in. Each script carries the `setup` to run before it, unless it opted out.
+ * Resolves `{ found: false }` when the repository has no .gitty file.
  */
 export async function loadGittyConfig(repoPath) {
   const location = path.join(repoPath, GITTY_FILE);
   const stats = await fs.stat(location).catch(() => null);
-  if (!stats?.isFile()) return { found: false, scripts: [], errors: [] };
+  if (!stats?.isFile()) return { found: false, scripts: [], setup: null, errors: [] };
 
   const errors = [];
-  const scripts = await loadConfig(location, { repoPath, errors, chain: [], depth: 0 });
-  return { found: true, scripts, errors };
+  const { scripts, setup } = await loadConfig(location, { repoPath, errors, chain: [], depth: 0 });
+  const withSetup = scripts.map((script) => ({ ...script, setup: script.skipSetup ? null : setup }));
+  return { found: true, scripts: withSetup, setup, errors };
 }
 
+const describeRuns = (shell, runs) => (shell ? `${shell}: ${runs}` : runs);
+
 /** What the client is shown of a script: enough to list it and say what it runs. */
-export function describeScript({ name, description, path: scriptPath, commands, shell, args, params, source }) {
+export function describeScript({ name, description, path: scriptPath, commands, shell, args, params, setup, source }) {
   const runs = [commands ? commands.join(' ; ') : scriptPath, ...args].join(' ');
   return {
     name,
     description,
-    runs: shell ? `${shell}: ${runs}` : runs,
+    runs: describeRuns(shell, runs),
+    setup: setup ? describeRuns(setup.shell, setup.commands.join(' ; ')) : undefined,
     params,
     source,
   };

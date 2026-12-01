@@ -25,7 +25,7 @@ afterEach(async () => {
 
 describe('loadGittyConfig', () => {
   it('reports no config when there is no .gitty file', async () => {
-    expect(await loadGittyConfig(repo)).toEqual({ found: false, scripts: [], errors: [] });
+    expect(await loadGittyConfig(repo)).toEqual({ found: false, scripts: [], setup: null, errors: [] });
   });
 
   it('reads scripts written as a list, a map and plain paths', async () => {
@@ -81,6 +81,63 @@ describe('loadGittyConfig', () => {
     // Paths in a shared config are relative to that config.
     expect(scripts[0].path).toBe(path.join(shared, 'format.js'));
     expect(scripts.find(({ name }) => name === 'Lint').commands).toEqual(['local-lint']);
+  });
+
+  it('gives each script the nearest setup, unless it opts out', async () => {
+    const shared = path.join(sandbox, 'shared');
+    await write(path.join(shared, 'team.gitty'), {
+      setup: 'nvm use',
+      scripts: [{ name: 'Team', command: 'team' }],
+    });
+    await write(path.join(repo, '.gitty'), {
+      extends: '../shared/team.gitty',
+      scripts: [
+        { name: 'Local', command: 'local' },
+        { name: 'Bare', command: 'bare', setup: false },
+      ],
+    });
+
+    const inherited = await loadGittyConfig(repo);
+    expect(inherited.errors).toEqual([]);
+    expect(inherited.setup).toEqual(
+      expect.objectContaining({ commands: ['nvm use'], shell: undefined }),
+    );
+    expect(inherited.scripts.map(({ name, setup }) => [name, setup?.commands])).toEqual([
+      ['Team', ['nvm use']],
+      ['Local', ['nvm use']],
+      ['Bare', undefined],
+    ]);
+
+    await write(path.join(repo, '.gitty'), {
+      extends: '../shared/team.gitty',
+      setup: { shell: 'bash', command: ['source .venv/bin/activate', 'export A=1'] },
+      scripts: [{ name: 'Local', command: 'local' }],
+    });
+    const overridden = await loadGittyConfig(repo);
+    expect(overridden.scripts.map(describeScript).map(({ name, setup }) => [name, setup])).toEqual([
+      ['Team', 'bash: source .venv/bin/activate ; export A=1'],
+      ['Local', 'bash: source .venv/bin/activate ; export A=1'],
+    ]);
+  });
+
+  it('reports a setup it cannot use, and still lists the scripts', async () => {
+    await write(path.join(repo, '.gitty'), {
+      setup: { shell: 'fish', command: 'echo' },
+      scripts: [{ name: 'Ok', command: 'ok', setup: 'yes' }, { name: 'Fine', command: 'fine' }],
+    });
+    const { scripts, setup, errors } = await loadGittyConfig(repo);
+
+    expect(setup).toBeNull();
+    expect(scripts.map(({ name }) => name)).toEqual(['Fine']);
+    expect(errors).toEqual([
+      expect.stringContaining('"shell" must be one of'),
+      expect.stringContaining('"setup" must be true or false'),
+    ]);
+
+    await write(path.join(repo, '.gitty'), { setup: 'echo {{who}}', scripts: [] });
+    expect((await loadGittyConfig(repo)).errors).toEqual([
+      expect.stringContaining('no parameter named "who"'),
+    ]);
   });
 
   it('reads terminal commands with a shell, as one line or several', async () => {
