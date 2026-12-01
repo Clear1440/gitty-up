@@ -1,5 +1,5 @@
 import { ClusterOutlined, HomeFilled, SettingFilled, SettingOutlined } from '@ant-design/icons';
-import { Button, Tabs } from 'antd';
+import { Button, Dropdown, Tabs } from 'antd';
 import clsx from 'clsx';
 import { cloneElement, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -97,7 +97,7 @@ function useTabDrag(onMove) {
 
 export function TabBar({ activeRepositoryId, isSettings = false }) {
   const navigate = useNavigate();
-  const { tabs, closeTab, moveTab } = useTabs();
+  const { tabs, closeTab, closeOtherTabs, moveTab } = useTabs();
   const { data: repositories } = useRepositories();
   const { data: groups } = useRepositoryGroups();
   const wrapTab = useTabDrag(moveTab);
@@ -149,6 +149,44 @@ export function TabBar({ activeRepositoryId, isSettings = false }) {
     }
     closeTab(repositoryId);
   };
+
+  /**
+   * Closes every tab but the one with `key`. Home always stays. If the open tab is among
+   * those closed, the kept one opens in its place, as in a browser.
+   */
+  const handleCloseOthers = (key) => {
+    if (activeKey !== key && activeKey !== HOME_TAB) handleChange(key);
+    closeOtherTabs(key);
+  };
+
+  /** What right-clicking a tab offers. */
+  const contextMenuItems = (key) => {
+    const others = items.filter((item) => item.key !== key && item.key !== HOME_TAB);
+    return [
+      { key: 'close', label: 'Close', disabled: key === HOME_TAB },
+      {
+        key: 'close-others',
+        label: key === HOME_TAB ? 'Close all tabs' : 'Close other tabs',
+        disabled: others.length === 0,
+      },
+    ];
+  };
+
+  const withContextMenu = (node) => (
+    <Dropdown
+      key={node.key}
+      trigger={['contextMenu']}
+      menu={{
+        items: contextMenuItems(node.key),
+        onClick: ({ key: action }) => {
+          if (action === 'close') handleClose(node.key);
+          else if (action === 'close-others') handleCloseOthers(node.key);
+        },
+      }}
+    >
+      {node}
+    </Dropdown>
+  );
 
   /**
    * Middle-clicking anywhere on a tab closes it, as in a browser: on letting go, and only if
@@ -229,7 +267,9 @@ export function TabBar({ activeRepositoryId, isSettings = false }) {
           ),
         }}
         renderTabBar={(tabBarProps, DefaultTabBar) => (
-          <DefaultTabBar {...tabBarProps}>{(node) => wrapTab(withMiddleClickClose(node))}</DefaultTabBar>
+          <DefaultTabBar {...tabBarProps}>
+            {(node) => withContextMenu(wrapTab(withMiddleClickClose(node)))}
+          </DefaultTabBar>
         )}
         onChange={handleChange}
         onEdit={(key, action) => {

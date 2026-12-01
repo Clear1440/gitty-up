@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSections, matchesSearch, UNGROUPED } from './sections.js';
+import { buildSections, matchesSearch, UNGROUPED, WORKTREES } from './sections.js';
 
 const repository = (name, branch, ...groupIds) => ({
   id: name,
@@ -60,6 +60,29 @@ describe('buildSections', () => {
     const both = repository('both', 'main', 'g1', 'g2');
     const sections = buildSections([both], groups);
     expect(sections.map(({ repositories }) => repositories.length)).toEqual([1, 1]);
+  });
+
+  it('puts worktrees in no group in a Worktrees section of their own', () => {
+    const worktree = (name, ...groupIds) => {
+      const entry = repository(name, 'feature', ...groupIds);
+      return { ...entry, summary: { ...entry.summary, isWorktree: true } };
+    };
+    const sections = buildSections(
+      [...repositories, worktree('app-feature'), worktree('grouped-feature', 'g1')],
+      groups,
+    );
+    expect(sections.map(({ id }) => id)).toEqual(['g1', 'g2', WORKTREES, UNGROUPED]);
+    expect(sections[0].repositories.map(({ name }) => name)).toEqual(['one', 'grouped-feature']);
+    expect(sections[2]).toEqual(
+      expect.objectContaining({ name: 'Worktrees', group: null }),
+    );
+    expect(sections[2].repositories.map(({ name }) => name)).toEqual(['app-feature']);
+    expect(sections[3].repositories.map(({ name }) => name)).toEqual(['two', 'three']);
+  });
+
+  it('leaves out the Worktrees section once there are none', () => {
+    const sections = buildSections(repositories, []);
+    expect(sections.map(({ id }) => id)).toEqual([UNGROUPED]);
   });
 
   it('keeps only sections with a match while searching', () => {
