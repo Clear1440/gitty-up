@@ -2772,9 +2772,11 @@ describe('scripts from .gitty', () => {
         setup: { shell: 'bash', command: ['echo setting up', 'export FROM_SETUP="set up"'] },
         scripts: [
           { name: 'Bash', shell: 'bash', command: 'echo "bash:$FROM_SETUP"' },
-          { name: 'System', command: 'node -e "console.log(`system:${process.env.FROM_SETUP}`)"' },
+          // No $ in these: the system shell is sh off Windows, which would expand ${...}
+          // inside the double quotes itself, and fail on it, before node ever saw it.
+          { name: 'System', command: `node -e "console.log('system:' + process.env.FROM_SETUP)"` },
           { name: 'File', path: 'show.js' },
-          { name: 'Bare', setup: false, command: 'node -e "console.log(`bare:${process.env.FROM_SETUP}`)"' },
+          { name: 'Bare', setup: false, command: `node -e "console.log('bare:' + process.env.FROM_SETUP)"` },
         ],
       }),
     );
