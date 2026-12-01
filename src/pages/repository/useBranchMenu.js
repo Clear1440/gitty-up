@@ -50,7 +50,9 @@ function usePullRequestItems(branch, kind) {
 
 /**
  * What can be done with a branch, wherever it is shown. `kind` is 'local' or 'remote',
- * and `branch` is one from useBranches. Gives the menu's `items`, and `checkout` too.
+ * and `branch` is one from useBranches. Gives the menu's `items`, and `checkout` too,
+ * which for the checked out branch's own upstream pulls instead: `pullsInto` names the
+ * branch it pulls into then.
  */
 export function useBranchMenu(branch, kind) {
   const navigate = useNavigate();
@@ -60,6 +62,7 @@ export function useBranchMenu(branch, kind) {
 
   const isRemote = kind === 'remote';
   const isProtected = isRemote && BranchHelper.isProtectedOnRemote(branch.localName);
+  const isFixed = !isRemote && BranchHelper.isFixedBranch(branch);
   // A mono repo merges in every repository at once, but rebasing stays with each one.
   const canRebase = !repository.isMono;
   const blocked = StatusHelper.isBlocked(status, isBusy);
@@ -68,10 +71,22 @@ export function useBranchMenu(branch, kind) {
   // Git checks a branch out in one working tree at a time, so one taken there opens there.
   const worktreePath = !isRemote && !branch.isCurrent ? branch.worktreePath : null;
 
-  const checkout = () => {
+  // The remote branch the checked out one tracks is already checked out, through it, so
+  // opening it brings in what it has instead.
+  const pullsInto =
+    isRemote && status.branch && !status.upstreamGone && status.upstream === branch.name
+      ? status.branch
+      : null;
+
+  const switchTo = () => {
     if (branch.isCurrent || blocked) return;
     if (worktreePath) openWorktree(worktreePath);
     else run('checkout', { branch: branch.name, remote: isRemote });
+  };
+
+  const checkout = () => {
+    if (pullsInto && !blocked) run('pull', { mode: 'merge' });
+    else switchTo();
   };
 
   const copyName = () => copy(branch.name);
@@ -112,8 +127,18 @@ export function useBranchMenu(branch, kind) {
       label: 'Checkout',
       title: worktreePath ? `Checked out in ${worktreePath}` : undefined,
       disabled: branch.isCurrent || blocked || Boolean(worktreePath),
-      onClick: checkout,
+      onClick: switchTo,
     },
+    ...(pullsInto
+      ? [
+          {
+            key: 'pull',
+            label: `Pull into ${pullsInto}`,
+            disabled: blocked,
+            onClick: () => run('pull', { mode: 'merge' }),
+          },
+        ]
+      : []),
     ...(branch.isCurrent
       ? []
       : [
@@ -159,7 +184,8 @@ export function useBranchMenu(branch, kind) {
           {
             key: 'rename',
             label: repository.isMono ? 'Rename in every repository…' : 'Rename…',
-            disabled: isBusy,
+            title: isFixed ? `${branch.name} is a main line and keeps its name` : undefined,
+            disabled: isBusy || isFixed,
             onClick: () =>
               openDialog('renameBranch', {
                 name: branch.name,
@@ -196,5 +222,5 @@ export function useBranchMenu(branch, kind) {
         },
   ];
 
-  return { items, checkout };
+  return { items, checkout, pullsInto };
 }

@@ -840,16 +840,25 @@ export async function createBranch(repoPath, { name, startPoint = 'HEAD', switch
  * it, so it still pushes to and pulls from the branch it did before. It refuses a name
  * that another branch already has.
  *
+ * A main line keeps its name (see GitRefHelper.isFixedBranch), unless `allowFixed`, which
+ * only putting a rename back uses.
+ *
  * With `renameRemote`, the branch on the remote takes the new name as well: see
  * renameUpstream. That is checked before anything changes, but the remote can still turn
  * it down, in which case the local branch keeps its new name.
  */
-export async function renameBranch(repoPath, { name, newName, renameRemote = false }) {
+export async function renameBranch(
+  repoPath,
+  { name, newName, renameRemote = false, allowFixed = false },
+) {
   assertRef(name);
   await assertValidBranchName(repoPath, newName);
   if (name === newName) return;
-  if (!(await hasLocalBranch(repoPath, name))) {
-    throw ApiError.badRequest(`There is no local branch named ${name}.`);
+  const { local } = await listBranchRefs(repoPath);
+  const branch = local.find((candidate) => candidate.name === name);
+  if (!branch) throw ApiError.badRequest(`There is no local branch named ${name}.`);
+  if (!allowFixed && GitRefHelper.isFixedBranch(branch)) {
+    throw ApiError.badRequest(`${name} is a main line and keeps its name.`);
   }
   if (await hasLocalBranch(repoPath, newName)) {
     throw ApiError.badRequest(`A branch named ${newName} already exists.`);

@@ -106,6 +106,27 @@ describe('parseBranches', () => {
     });
   });
 
+  it("marks the remote's default branch and the local branch tracking it", () => {
+    const output = [
+      line('refs/heads/trunk', 'abc', 'origin/trunk', '', '*', ...commit, ''),
+      line('refs/heads/topic', 'def', 'origin/topic', '', ' ', ...commit, ''),
+      line('refs/remotes/origin/HEAD', 'abc', '', '', ' ', ...commit, 'refs/remotes/origin/trunk'),
+      line('refs/remotes/origin/topic', 'def', '', '', ' ', ...commit, ''),
+      line('refs/remotes/origin/trunk', 'abc', '', '', ' ', ...commit, ''),
+    ].join('\n');
+
+    const { local, remote } = parseBranches(output, ['origin']);
+
+    expect(local.map(({ name, isDefault }) => [name, isDefault])).toEqual([
+      ['trunk', true],
+      ['topic', false],
+    ]);
+    expect(remote.map(({ name, isDefault }) => [name, isDefault])).toEqual([
+      ['origin/topic', false],
+      ['origin/trunk', true],
+    ]);
+  });
+
   it('says where a branch is checked out', () => {
     const output = [
       line('refs/heads/main', 'abc', '', '', '*', ...commit, '', 'D:/work/repo'),

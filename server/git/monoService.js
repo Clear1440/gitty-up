@@ -506,7 +506,7 @@ export async function renameBranch(mono, { name, newName, renameRemote = false }
   await allOrNone(
     renamed,
     ({ path }) => git.renameBranch(path, { name, newName }),
-    ({ path }) => git.renameBranch(path, { name: newName, newName: name }),
+    ({ path }) => git.renameBranch(path, { name: newName, newName: name, allowFixed: true }),
     (member) => `No branch was renamed, because ${member.name} could not rename ${name}.`,
   );
   // The members are found by the branch they are on, which now has its new name.

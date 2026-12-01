@@ -7,11 +7,10 @@ import { useTagMenu } from '../useTagMenu.js';
 import styles from './RefBranchActions.module.css';
 
 function BranchActions({ branch, kind, children }) {
-  const { items, checkout } = useBranchMenu(branch, kind);
+  const { items, checkout, pullsInto } = useBranchMenu(branch, kind);
+  const hint = pullsInto ? 'Double-click to pull' : 'Double-click to check out';
   const label = cloneElement(children, {
-    title: branch.isCurrent
-      ? children.props.title
-      : `${children.props.title}\nDouble-click to check out`,
+    title: branch.isCurrent ? children.props.title : `${children.props.title}\n${hint}`,
     onDoubleClick: checkout,
   });
 

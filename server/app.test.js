@@ -2613,6 +2613,24 @@ describe('acting on a commit', () => {
     expect(git(repo.work, 'branch', '--list', 'topic')).not.toBe('');
   });
 
+  it('refuses to rename a main line', async () => {
+    git(repo.work, 'branch', 'prod');
+
+    expect((await post('/branches/rename', { name: 'main', newName: 'trunk' })).status).toBe(400);
+    expect((await post('/branches/rename', { name: 'prod', newName: 'live' })).status).toBe(400);
+    expect(git(repo.work, 'branch', '--list', 'main')).not.toBe('');
+    expect(git(repo.work, 'branch', '--list', 'prod')).not.toBe('');
+  });
+
+  it("refuses to rename the branch tracking the remote's default", async () => {
+    git(repo.work, 'branch', '--move', 'main', 'trunk');
+    git(repo.work, 'push', '--set-upstream', 'origin', 'trunk');
+    git(repo.work, 'remote', 'set-head', 'origin', 'trunk');
+
+    expect((await post('/branches/rename', { name: 'trunk', newName: 'other' })).status).toBe(400);
+    expect(git(repo.work, 'branch', '--list', 'trunk')).not.toBe('');
+  });
+
   it('refuses to rename a branch onto one that exists', async () => {
     git(repo.work, 'branch', 'topic');
     git(repo.work, 'branch', 'other');
