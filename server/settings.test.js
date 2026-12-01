@@ -258,13 +258,14 @@ describe('settings', () => {
 describe('git profiles', () => {
   const WORK = {
     name: 'Work',
+    icon: 'rocket',
     userName: 'Ada Work',
     userEmail: 'ada@work.example',
     sign: true,
     signingKey: '~/.ssh/work.pub',
     signingFormat: 'ssh',
   };
-  const PERSONAL = { name: 'Personal', userEmail: 'ada@home.example', sign: false };
+  const PERSONAL = { name: 'Personal', icon: '', userEmail: 'ada@home.example', sign: false };
 
   let repository;
   let repositoryId;
@@ -310,6 +311,7 @@ describe('git profiles', () => {
       [{ ...WORK, name: ' ' }],
       [{ ...WORK, signingFormat: 'pgp' }],
       [{ ...WORK, sign: 'yes' }],
+      [{ ...WORK, icon: '<svg>' }],
       [{ ...WORK, userEmail: 'a@b\n[core]' }],
       [WORK, { ...PERSONAL, name: 'work' }],
     ];
@@ -375,5 +377,16 @@ describe('git profiles', () => {
     await saveProfiles([]);
     expect(localConfig('user.email')).toBeNull();
     expect((await request('GET', `/api/repositories/${repositoryId}/profile`)).body.profileId).toBeNull();
+  });
+
+  it('leaves the repositories alone when only a name or icon changes', async () => {
+    const [work] = await saveProfiles([WORK]);
+    await switchTo(work.id);
+    execFileSync('git', ['config', '--local', 'user.email', 'ada@by-hand.example'], {
+      cwd: repository,
+    });
+
+    await saveProfiles([{ ...work, name: 'Day job', icon: 'bank' }]);
+    expect(localConfig('user.email')).toBe('ada@by-hand.example');
   });
 });

@@ -9,10 +9,6 @@
   font-size: 10px;
 }
 
-.signed {
-  color: var(--color-success);
-}
-
 .menu {
   max-width: 360px;
 }
@@ -23,10 +19,18 @@
 
 .item {
   display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.itemText {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding: 2px 0;
 }
 
 .itemName {
@@ -39,6 +43,10 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.current {
+  color: var(--color-primary);
 }
 
 @media (max-width: 1240px) {

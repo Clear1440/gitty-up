@@ -18,10 +18,21 @@
 
 .icon {
   color: var(--color-text-muted);
+  font-size: 16px;
 }
 
-.signed {
-  color: var(--color-success);
+.iconPicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.iconChoice {
+  font-size: 16px;
+}
+
+.iconChosen {
+  box-shadow: 0 0 0 2px var(--color-focus-tint);
 }
 
 .text {

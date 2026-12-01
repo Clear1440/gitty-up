@@ -28,6 +28,8 @@ const SIGN_KEY = 'commit.gpgsign';
 const MANAGED_KEYS = [...Object.values(FIELD_KEYS), SIGN_KEY, MARKER_KEY, WRITTEN_KEY];
 
 const MAX_NAME_LENGTH = 80;
+/** The page's name for an icon, such as `rocket`. Which ones exist is up to the page. */
+const ICON_PATTERN = /^[a-z][a-z-]{0,39}$/;
 
 const optionalText = (value, field) => {
   if (value === undefined || value === null) return '';
@@ -54,10 +56,15 @@ export function toProfile(value) {
   if (signingFormat && !SIGNING_FORMATS.includes(signingFormat)) {
     throw ApiError.badRequest(`"signingFormat" must be one of ${SIGNING_FORMATS.join(', ')}.`);
   }
+  const icon = optionalText(value.icon, 'icon');
+  if (icon && !ICON_PATTERN.test(icon)) {
+    throw ApiError.badRequest('"icon" must be the name of an icon, such as "rocket".');
+  }
   const id = optionalText(value.id, 'id');
   return {
     id: id || randomUUID(),
     name,
+    icon,
     userName: optionalText(value.userName, 'userName'),
     userEmail: optionalText(value.userEmail, 'userEmail'),
     sign: value.sign,
@@ -76,6 +83,10 @@ export function toProfiles(value) {
   if (names.size !== profiles.length) throw ApiError.badRequest('Two profiles have the same name.');
   return profiles;
 }
+
+/** Whether two profiles write the same config, whatever they are called or look like. */
+export const writesSameConfig = (a, b) =>
+  a.sign === b.sign && Object.keys(FIELD_KEYS).every((field) => a[field] === b[field]);
 
 /** A key's value in the repository's own config, or null. Exit code 1 means it is not set. */
 async function readLocal(repoPath, key) {

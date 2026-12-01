@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Router } from 'express';
 import { ApiError } from '../errors.js';
-import { applyProfile, getProfile, toProfiles } from '../git/profiles.js';
+import { applyProfile, getProfile, toProfiles, writesSameConfig } from '../git/profiles.js';
 import { GIT_CONCURRENCY } from '../git/runGit.js';
 import { RepositoryStore } from '../store/repositoryStore.js';
 import { ACCESS_LEVELS } from '../mcp/mcpServer.js';
@@ -103,9 +103,10 @@ async function moveData(from, to) {
  * A repository that can't be read, such as one whose folder is gone, is left as it is.
  */
 async function refreshProfiledRepositories(store, before, after) {
+  // A new name or icon changes nothing in git, so only the config a profile writes counts.
   const unchanged = (profile) => {
     const now = after.find(({ id }) => id === profile.id);
-    return now && JSON.stringify(now) === JSON.stringify(profile);
+    return now && writesSameConfig(now, profile);
   };
   const changedIds = new Set(before.filter((profile) => !unchanged(profile)).map(({ id }) => id));
   if (changedIds.size === 0) return;

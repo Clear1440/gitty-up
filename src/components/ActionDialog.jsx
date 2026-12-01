@@ -41,7 +41,12 @@ export function ActionDialog({
       open={open}
       title={title}
       okText={okText}
-      okButtonProps={{ danger, disabled: !canSubmit }}
+      // A long label is cut short in the footer, so hovering shows all of it.
+      okButtonProps={{
+        danger,
+        disabled: !canSubmit,
+        title: typeof okText === 'string' ? okText : undefined,
+      }}
       width={wide ? WIDE_WIDTH : undefined}
       confirmLoading={submitting}
       onOk={submit}

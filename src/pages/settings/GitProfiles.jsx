@@ -1,14 +1,15 @@
-import {
-  DeleteOutlined,
-  EditOutlined,
-  PlusOutlined,
-  SafetyCertificateOutlined,
-  UserOutlined,
-} from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { App, Button, Checkbox, Empty, Flex, Input, Select } from 'antd';
+import clsx from 'clsx';
 import { useState } from 'react';
 import { ActionDialog } from '../../components/ActionDialog.jsx';
 import { Field } from '../../components/Field.jsx';
+import {
+  freeIconName,
+  iconNameOf,
+  PROFILE_ICON_NAMES,
+  ProfileIcon,
+} from '../../components/ProfileIcon.jsx';
 import { Tooltip } from '../../components/Tooltip.jsx';
 import { useSaveProfiles } from '../../queries/settings.js';
 import styles from './GitProfiles.module.css';
@@ -27,6 +28,7 @@ const EMPTY_PROFILE = {
   name: '',
   userName: '',
   userEmail: '',
+  icon: '',
   sign: true,
   signingKey: '',
   signingFormat: '',
@@ -41,8 +43,30 @@ function summarize({ userName, userEmail, sign, signingFormat, signingKey }) {
   return [identity || 'Global identity', signing].join(' · ');
 }
 
-function ProfileDialog({ profile, takenNames, onSave, onClose }) {
-  const [draft, setDraft] = useState(profile ?? EMPTY_PROFILE);
+/** A row of icons to pick one from, each a toggle button named for screen readers. */
+function IconPicker({ value, onChange }) {
+  return (
+    <div className={styles.iconPicker} role="radiogroup" aria-label="Icon">
+      {PROFILE_ICON_NAMES.map((name) => (
+        <Button
+          key={name}
+          role="radio"
+          aria-checked={name === value}
+          aria-label={name}
+          type={name === value ? 'primary' : 'text'}
+          className={clsx(styles.iconChoice, name === value && styles.iconChosen)}
+          icon={<ProfileIcon icon={name} />}
+          onClick={() => onChange(name)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ProfileDialog({ profile, takenNames, newIcon, onSave, onClose }) {
+  const [draft, setDraft] = useState(() =>
+    profile ? { ...profile, icon: iconNameOf(profile) } : { ...EMPTY_PROFILE, icon: newIcon },
+  );
   const change = (field) => (value) => setDraft((current) => ({ ...current, [field]: value }));
   const fromInput = (field) => (event) => change(field)(event.target.value);
 
@@ -70,6 +94,9 @@ function ProfileDialog({ profile, takenNames, onSave, onClose }) {
             value={draft.name}
             onChange={fromInput('name')}
           />
+        </Field>
+        <Field label="Icon" hint="Shown on the profile button, so you can tell at a glance.">
+          <IconPicker value={draft.icon} onChange={change('icon')} />
         </Field>
         <Field label="Name on commits" hint="user.name. Leave empty to keep the global one.">
           <Input
@@ -198,11 +225,11 @@ export function GitProfilesSection({ settings }) {
         <ul className={styles.list}>
           {profiles.map((profile) => (
             <li key={profile.id} className={styles.row}>
-              {profile.sign ? (
-                <SafetyCertificateOutlined className={styles.signed} />
-              ) : (
-                <UserOutlined className={styles.icon} />
-              )}
+              <ProfileIcon
+                icon={iconNameOf(profile)}
+                signed={profile.sign}
+                className={styles.icon}
+              />
               <div className={styles.text}>
                 <div className={styles.name}>{profile.name}</div>
                 <div className={styles.detail}>{summarize(profile)}</div>
@@ -232,6 +259,7 @@ export function GitProfilesSection({ settings }) {
         <ProfileDialog
           profile={editingProfile}
           takenNames={takenNames}
+          newIcon={freeIconName(profiles)}
           onSave={saveDraft}
           onClose={() => setEditing(null)}
         />
