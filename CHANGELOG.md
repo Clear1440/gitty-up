@@ -6,6 +6,8 @@ version's section.
 
 ## Unreleased
 
+## 0.4.2 - 2026-12-01
+
 ### Added
 
 - **A setup for `.gitty` scripts.** `setup` runs before every script, so it can activate a
