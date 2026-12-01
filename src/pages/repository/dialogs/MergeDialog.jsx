@@ -36,7 +36,7 @@ export function MergeDialog({ branch: initialBranch, mode: initialMode = 'merge'
   const { data: branches } = useBranches(repository.id);
   const [mode, setMode] = useState(initialMode);
   const [chosenBranch, setBranch] = useState(initialBranch);
-  const [noFastForward, setNoFastForward] = useState(false);
+  const [noFastForward, setNoFastForward] = useState(true);
 
   const current = StatusHelper.currentBranchName(status);
   const branch = chosenBranch ?? pickDefaultBranch(branches, status.branch);
