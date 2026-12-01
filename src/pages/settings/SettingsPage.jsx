@@ -26,7 +26,8 @@ import {
   Switch,
   Typography,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router';
 import { useAppearance } from '../../appearance/AppearanceContext.jsx';
 import { ChangelogDialog } from '../../changelog/ChangelogDialog.jsx';
 // Read when the app is built, so it is the release's own.
@@ -53,6 +54,7 @@ import {
 import { useCopyToClipboard } from '../../utils/useCopyToClipboard.js';
 import { AiActivity } from './AiActivity.jsx';
 import { DataFolderDialog, MOVE_OUTCOMES } from './DataFolderDialog.jsx';
+import { GitProfilesSection } from './GitProfiles.jsx';
 import { McpSnippets } from './McpSnippets.jsx';
 import {
   ALL_REPOSITORIES,
@@ -663,6 +665,13 @@ function UpdatesSetting() {
 export function SettingsPage() {
   const { data: settings, isPending, error } = useSettings();
   const [showingChangelog, setShowingChangelog] = useState(false);
+  // Opened from a repository's profile menu, the page starts at the profiles.
+  const section = useLocation().state?.section;
+  const hasSettings = Boolean(settings);
+  useEffect(() => {
+    if (section !== 'profiles' || !hasSettings) return;
+    document.getElementById('git-profiles-heading')?.scrollIntoView({ block: 'start' });
+  }, [section, hasSettings]);
 
   return (
     <div className={styles.page}>
@@ -674,6 +683,7 @@ export function SettingsPage() {
       {isPending && <Spin className="centered" />}
       {error && <Result status="error" title="Could not load the settings" subTitle={error.message} />}
       {settings && <DataSection settings={settings} />}
+      {settings && <GitProfilesSection settings={settings} />}
       {settings && <AiToolsSection settings={settings} />}
       <section className={styles.section} aria-labelledby="about-heading">
         <h2 id="about-heading" className={styles.sectionTitle}>

@@ -27,6 +27,7 @@ import { useIsAutoFetching } from '../../queries/useAutoFetch.js';
 import { TextHelper } from '../../utils/TextHelper.js';
 import { CommitHelper } from './CommitHelper.js';
 import { AlongsideBranches, MonoMembers } from './MonoMembers.jsx';
+import { ProfileMenu } from './ProfileMenu.jsx';
 import { useRepositoryContext } from './RepositoryContext.js';
 import { ScriptsMenu } from './ScriptsMenu.jsx';
 import { StatusHelper } from './StatusHelper.js';
@@ -305,6 +306,7 @@ export function ActionBar() {
       )}
 
       <div className={styles.trailing}>
+        <ProfileMenu />
         <ScriptsMenu />
         {/* Last, so its changing width can never move a button under the cursor. */}
         <CurrentBranch status={status} />

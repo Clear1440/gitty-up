@@ -63,6 +63,7 @@ describe('settings', () => {
         requireToken: true,
         url: `${baseUrl}/mcp`,
       },
+      profiles: [],
     });
   });
 
@@ -251,5 +252,128 @@ describe('settings', () => {
   it('turns down a relative path', async () => {
     const { status } = await request('PUT', '/api/settings/data-dir', { path: 'relative/folder' });
     expect(status).toBe(400);
+  });
+});
+
+describe('git profiles', () => {
+  const WORK = {
+    name: 'Work',
+    userName: 'Ada Work',
+    userEmail: 'ada@work.example',
+    sign: true,
+    signingKey: '~/.ssh/work.pub',
+    signingFormat: 'ssh',
+  };
+  const PERSONAL = { name: 'Personal', userEmail: 'ada@home.example', sign: false };
+
+  let repository;
+  let repositoryId;
+
+  const localConfig = (key) => {
+    try {
+      return execFileSync('git', ['config', '--local', '--get', key], {
+        cwd: repository,
+        encoding: 'utf8',
+      }).trim();
+    } catch {
+      return null;
+    }
+  };
+
+  const saveProfiles = async (profiles) => {
+    const { status, body } = await request('PUT', '/api/settings/profiles', { profiles });
+    expect(status).toBe(200);
+    return body.profiles;
+  };
+
+  const switchTo = (profileId) =>
+    request('PUT', `/api/repositories/${repositoryId}/profile`, { profileId });
+
+  beforeEach(async () => {
+    repository = path.join(sandbox, 'repo');
+    await fs.mkdir(repository, { recursive: true });
+    execFileSync('git', ['init', '--quiet', repository]);
+    repositoryId = (await request('POST', '/api/repositories', { path: repository })).body.id;
+  });
+
+  it('saves profiles across restarts, giving new ones an id', async () => {
+    const [work] = await saveProfiles([WORK]);
+    expect(work).toEqual({ ...WORK, id: expect.any(String) });
+
+    await stopServer();
+    await startServer();
+    expect((await request('GET', '/api/settings')).body.profiles).toEqual([work]);
+  });
+
+  it('turns down a profile with no name, a bad format or a repeated name', async () => {
+    const bad = [
+      [{ ...WORK, name: ' ' }],
+      [{ ...WORK, signingFormat: 'pgp' }],
+      [{ ...WORK, sign: 'yes' }],
+      [{ ...WORK, userEmail: 'a@b\n[core]' }],
+      [WORK, { ...PERSONAL, name: 'work' }],
+    ];
+    for (const profiles of bad) {
+      expect((await request('PUT', '/api/settings/profiles', { profiles })).status).toBe(400);
+    }
+  });
+
+  it('writes a profile into the repository, and takes it out again', async () => {
+    const [work] = await saveProfiles([WORK]);
+
+    const { status, body } = await switchTo(work.id);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ profileId: work.id, userEmail: WORK.userEmail, sign: true });
+    expect(localConfig('user.name')).toBe(WORK.userName);
+    expect(localConfig('user.signingkey')).toBe(WORK.signingKey);
+    expect(localConfig('gpg.format')).toBe('ssh');
+    expect(localConfig('commit.gpgsign')).toBe('true');
+
+    const back = await switchTo(null);
+    expect(back.body.profileId).toBeNull();
+    for (const key of ['user.name', 'user.email', 'user.signingkey', 'gpg.format', 'commit.gpgsign']) {
+      expect(localConfig(key)).toBeNull();
+    }
+  });
+
+  it('leaves nothing of the last profile behind, and keeps config set by hand', async () => {
+    execFileSync('git', ['config', '--local', 'core.autocrlf', 'false'], { cwd: repository });
+    const [work, personal] = await saveProfiles([WORK, PERSONAL]);
+    await switchTo(work.id);
+    await switchTo(personal.id);
+
+    expect(localConfig('user.email')).toBe(PERSONAL.userEmail);
+    expect(localConfig('commit.gpgsign')).toBe('false');
+    expect(localConfig('user.name')).toBeNull();
+    expect(localConfig('user.signingkey')).toBeNull();
+    expect(localConfig('gpg.format')).toBeNull();
+
+    await switchTo(null);
+    expect(localConfig('core.autocrlf')).toBe('false');
+  });
+
+  it('keeps a hand-set identity that the profile does not replace', async () => {
+    execFileSync('git', ['config', '--local', 'user.name', 'By Hand'], { cwd: repository });
+    const [personal] = await saveProfiles([PERSONAL]);
+    await switchTo(personal.id);
+    await switchTo(null);
+    expect(localConfig('user.name')).toBe('By Hand');
+  });
+
+  it('turns down a profile that does not exist', async () => {
+    expect((await switchTo('missing')).status).toBe(404);
+  });
+
+  it('rewrites repositories on an edited profile, and clears those on a deleted one', async () => {
+    const [work] = await saveProfiles([WORK]);
+    await switchTo(work.id);
+
+    await saveProfiles([{ ...work, userEmail: 'ada@new.example', sign: false }]);
+    expect(localConfig('user.email')).toBe('ada@new.example');
+    expect(localConfig('commit.gpgsign')).toBe('false');
+
+    await saveProfiles([]);
+    expect(localConfig('user.email')).toBeNull();
+    expect((await request('GET', `/api/repositories/${repositoryId}/profile`)).body.profileId).toBeNull();
   });
 });

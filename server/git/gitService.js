@@ -1929,3 +1929,6 @@ export async function unresolveConflict(repoPath, { filePath }) {
   if (conflicted.some((file) => file.path === filePath)) return;
   await runGitOnPaths(repoPath, ['checkout', '--merge', '--', filePath]);
 }
+
+/** Which git profile the repository is on, and the identity and signing that gives it. */
+export { applyProfile, getProfile } from './profiles.js';

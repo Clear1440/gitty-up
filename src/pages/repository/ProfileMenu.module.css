@@ -1,0 +1,48 @@
+.label {
+  overflow: hidden;
+  max-width: 160px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caret {
+  font-size: 10px;
+}
+
+.signed {
+  color: var(--color-success);
+}
+
+.menu {
+  max-width: 360px;
+}
+
+.menu :global(.ant-dropdown-menu-title-content) {
+  min-width: 0;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.itemName {
+  font-weight: var(--font-weight-semibold);
+}
+
+.itemDetail {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1240px) {
+  .label {
+    display: none;
+  }
+}

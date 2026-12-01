@@ -26,6 +26,7 @@ import styles from './CommitPane.module.css';
 import { FilesAndDiff } from './FilesAndDiff.jsx';
 import stashStyles from './StashPane.module.css';
 import { useFileMenu } from './useFileMenu.js';
+import { findSelectedFile } from './workingTreeSelection.js';
 
 function IconAction({ label, icon, ...buttonProps }) {
   return (
@@ -59,33 +60,6 @@ function PaneAction({ label, hint, icon, ...buttonProps }) {
       </span>
     </Tooltip>
   );
-}
-
-const toSelection = (file, staged) => ({
-  path: file.path,
-  staged,
-  untracked: file.status === 'untracked',
-});
-
-/**
- * The file to show: the chosen one, or the same path in the other area once it has
- * been staged or unstaged, or else whichever file comes first.
- */
-function findSelectedFile({ staged, unstaged, conflicted }, choice) {
-  const areas = [
-    { files: [...conflicted, ...unstaged], isStaged: false },
-    { files: staged, isStaged: true },
-  ];
-  if (choice?.staged) areas.reverse();
-
-  for (const { files, isStaged } of areas) {
-    const file = files.find(({ path }) => path === choice?.path);
-    if (file) return toSelection(file, isStaged);
-  }
-  for (const { files, isStaged } of areas) {
-    if (files.length > 0) return toSelection(files[0], isStaged);
-  }
-  return null;
 }
 
 const NO_PICKS = { area: null, ...EMPTY_SELECTION };
@@ -245,11 +219,17 @@ export function WorkingTreePane({ onClose, resizeHandle }) {
       onOk: () => run('discardAll'),
     });
   const [choice, setChoice] = useState(null);
-  const selected = findSelectedFile(status, choice);
+  const { file: selected = null, index } = findSelectedFile(status, choice) ?? {};
   // The file shown first is held on to as if picked, so staging or unstaging some of its
   // lines, which can put it in both lists, leaves it on screen rather than the other copy.
-  if (selected && (choice?.path !== selected.path || choice?.staged !== selected.staged)) {
-    setChoice({ path: selected.path, staged: selected.staged });
+  // Where it sits is kept too, so the file after it can be shown once it leaves its list.
+  if (
+    selected &&
+    (choice?.path !== selected.path ||
+      choice?.staged !== selected.staged ||
+      choice?.index !== index)
+  ) {
+    setChoice({ path: selected.path, staged: selected.staged, index });
   }
   const place = status.branch
     ? `On ${status.branch}`

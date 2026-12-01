@@ -55,6 +55,10 @@ export const gitApi = {
   getDiff: (id, { path, staged, untracked, fullFile, ignoreWhitespace }, options) =>
     http.get(route(id, '/diff'), { path, staged, untracked, fullFile, ignoreWhitespace }, options),
   getConflict: (id, { path }, options) => http.get(route(id, '/conflict'), { path }, options),
+  /** The git profile in use, and the identity and signing the next commit gets from it. */
+  getProfile: (id, options) => http.get(route(id, '/profile'), undefined, options),
+  /** Switches to a git profile, or with a null `profileId` back to the global config. */
+  setProfile: (id, { profileId }) => http.put(route(id, '/profile'), { profileId }),
   /** Branches that some, but not all, of a mono repo's group have. */
   getSpanningBranches: (id, options) =>
     http.get(route(id, '/spanning-branches'), undefined, options),

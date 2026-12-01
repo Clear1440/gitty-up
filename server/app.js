@@ -32,7 +32,7 @@ export function createApp({
   // A resolved conflict sends the whole file back, which can be far over the 100kb default.
   app.use(express.json({ limit: '50mb' }));
 
-  app.use('/api/repositories', createRepositoriesRouter(store));
+  app.use('/api/repositories', createRepositoriesRouter(store, { settings }));
   app.use('/api/filesystem', createFilesystemRouter());
   app.use('/api/settings', createSettingsRouter({ settings, store }));
   if (activity) app.use('/api/ai-activity', createAiActivityRouter({ activity, store }));

@@ -107,7 +107,7 @@ function action(router, route, run) {
   });
 }
 
-function createGitRouter() {
+function createGitRouter(settings) {
   const router = Router({ mergeParams: true });
 
   router.get('/status', async (request, response) => {
@@ -329,6 +329,25 @@ function createGitRouter() {
       ignoreWhitespace: ignoreWhitespace === 'true',
     });
     response.json({ diff, hash: git.hashDiff(diff) });
+  });
+
+  // Git profiles, kept in the settings and written into the repository's own config.
+  router.get('/profile', async (request, response) => {
+    response.json(await request.service.getProfile(request.target));
+  });
+
+  /** A `profileId` of null takes the repository back to the global config. */
+  router.put('/profile', async (request, response) => {
+    const { profileId } = request.body ?? {};
+    let profile = null;
+    if (profileId !== null) {
+      ValidationHelper.requireString(profileId, 'profileId');
+      const profiles = settings ? (await settings.get()).profiles : [];
+      profile = profiles.find(({ id }) => id === profileId);
+      if (!profile) throw ApiError.notFound('That profile does not exist.');
+    }
+    await request.service.applyProfile(request.target, profile);
+    response.json(await request.service.getProfile(request.target));
   });
 
   // Branches across part of a group only mean something for a mono repo.
@@ -641,7 +660,7 @@ function createGroupsRouter(store) {
   return router;
 }
 
-export function createRepositoriesRouter(store) {
+export function createRepositoriesRouter(store, { settings } = {}) {
   const router = Router();
 
   /** Sets which service handles the request, and what it works on: a folder or a mono repo. */
@@ -762,7 +781,7 @@ export function createRepositoriesRouter(store) {
     response.json(await withSummary(await store.resolveStub(id, workingTree)));
   });
 
-  router.use('/:repositoryId', requireWorkingCopy, createGitRouter());
+  router.use('/:repositoryId', requireWorkingCopy, createGitRouter(settings));
 
   return router;
 }

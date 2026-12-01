@@ -15,6 +15,11 @@ const DEFAULTS = {
    * `requireToken` says whether a request without it is turned away.
    */
   mcp: { enabled: false, access: 'read-only', repositories: ['*'], token: null, requireToken: true },
+  /**
+   * Git profiles a repository can be switched to: a name, the identity to commit as, and
+   * whether and how to sign. Switching writes them into the repository's own git config.
+   */
+  profiles: [],
 };
 
 /**
