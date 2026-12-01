@@ -98,30 +98,60 @@ async function writePowerShellFile(lines) {
   return { file, cleanup: () => fs.rm(folder, { recursive: true, force: true }) };
 }
 
+const QUOTES = { posix: quotePosix, powershell: quotePowerShell, cmd: quoteCmd };
+
+/** Where a setup's last line saves the environment it leaves, for the script to run with. */
+const SETUP_ENV_FILE = 'GITTY_SETUP_ENV_FILE';
+/** Run by node: no spaces or double quotes, so every shell passes it on as one argument. */
+const SAVE_ENV_CODE = `require('fs').writeFileSync(process.env.${SETUP_ENV_FILE},JSON.stringify(process.env))`;
+
+/**
+ * The line that ends a setup, saving the environment the lines before it left. It runs
+ * this very program as plain node, so it works where no node is on the PATH.
+ */
+function saveEnvLine(kind) {
+  const quote = QUOTES[kind];
+  const node = `${quote(process.execPath)} -e ${quote(SAVE_ENV_CODE)}`;
+  switch (kind) {
+    case 'posix':
+      return `ELECTRON_RUN_AS_NODE=1 ${node}`;
+    case 'powershell':
+      return `$env:ELECTRON_RUN_AS_NODE = '1'; & ${node}`;
+    default:
+      return `set "ELECTRON_RUN_AS_NODE=1" && ${node}`;
+  }
+}
+
 /**
  * How to run a `command`: its program and args, whether it goes through the system shell,
  * and what to tidy up afterwards. Each shell stops at the first line that fails, as `&&`
- * would between them, and exits with that line's exit code.
+ * would between them, and exits with that line's exit code. `after` adds lines of its own
+ * at the end, given the kind of shell: 'posix', 'powershell' or 'cmd'.
  */
-async function commandLauncher({ commands, shell, args }, texts) {
-  const lines = (quote) =>
-    withArgs(
-      commands.map((line) => fillCommand(line, texts, quote)),
-      fillArgs(args, texts),
-      quote,
-    );
+async function commandLauncher({ commands, shell, args }, texts, after = () => []) {
+  const lines = (kind) => {
+    const quote = QUOTES[kind];
+    return [
+      ...withArgs(
+        commands.map((line) => fillCommand(line, texts, quote)),
+        fillArgs(args, texts),
+        quote,
+      ),
+      ...after(kind),
+    ];
+  };
   switch (shell) {
     case 'bash':
     case 'sh': {
       // There is rarely an sh on Windows, but Git for Windows' bash runs sh scripts.
       const program = shell === 'bash' || isWindows ? await findBash() : 'sh';
-      const text = ['set -e', ...lines(quotePosix)].join('\n');
+      const text = ['set -e', ...lines('posix')].join('\n');
       return { program, args: ['-c', text] };
     }
     case 'powershell':
     case 'pwsh': {
       const program = shell === 'powershell' && isWindows ? 'powershell.exe' : 'pwsh';
-      const { file, cleanup } = await writePowerShellFile(lines(quotePowerShell));
+      const { file, cleanup } = await writePowerShellFile(lines('powershell'));
       return {
         program,
         args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file],
@@ -130,15 +160,20 @@ async function commandLauncher({ commands, shell, args }, texts) {
     }
     case 'cmd':
       if (!isWindows) throw ApiError.badRequest('The cmd shell is only on Windows.');
-      return { program: lines(quoteCmd).join(' && '), args: [], shell: true };
+      return { program: lines('cmd').join(' && '), args: [], shell: true };
     default:
       // The system shell: cmd on Windows, sh elsewhere. Both understand &&.
       return {
-        program: lines(isWindows ? quoteCmd : quotePosix).join(' && '),
+        program: lines(isWindows ? 'cmd' : 'posix').join(' && '),
         args: [],
         shell: true,
       };
   }
+}
+
+/** How to run a setup: its commands, then the line that saves the environment they leave. */
+function setupLauncher(setup) {
+  return commandLauncher({ ...setup, args: [] }, {}, (kind) => [saveEnvLine(kind)]);
 }
 
 /** How to run a script file, picked by its extension. */
@@ -254,23 +289,44 @@ export function findRun(repoPath, id) {
 
 /**
  * Starts a script from a .gitty file in the repository's folder, with `paramInput` as the
- * answers to its parameters, and resolves with the run once the script has started. A
- * `command` runs in the shell it names, or the system shell, as it would typed into a
- * terminal; a `path` runs that file.
+ * answers to its parameters, and resolves with the run once it has started. A `command`
+ * runs in the shell it names, or the system shell, as it would typed into a terminal; a
+ * `path` runs that file. A script with a `setup` runs that first, as part of the same
+ * run, and then runs with the environment the setup left.
  */
 export async function startScript(repoPath, script, paramInput) {
   const { texts, env: paramEnv, values } = resolveParams(script.params ?? [], paramInput);
-  const launcher = script.commands
-    ? await commandLauncher(script, texts)
-    : await fileLauncher(script, texts);
+  const launchers = [];
+  const cleanup = () => Promise.all(launchers.map((launcher) => launcher.cleanup?.()));
   const run = new ScriptRun({ repoPath, name: script.name, values });
   try {
-    await launch(run, launcher, paramEnv);
+    const launcher = script.commands
+      ? await commandLauncher(script, texts)
+      : await fileLauncher(script, texts);
+    launchers.push(launcher);
+    const setup = script.setup ? await setupLauncher(script.setup) : null;
+    if (setup) launchers.push(setup);
+
+    // What a new terminal would have, so tools set up in the shell profile are found.
+    const env = {
+      ...(await loadShellEnv()),
+      ...paramEnv,
+      GITTY_REPO_PATH: repoPath,
+      GITTY_SCRIPT_NAME: script.name,
+    };
+    if (setup) await launchWithSetup(run, setup, launcher, env);
+    else await launch(run, launcher, env);
   } catch (error) {
-    await launcher.cleanup?.();
+    await cleanup();
     throw error;
   }
-  run.done.then(() => launcher.cleanup?.()).catch(() => {});
+  const timer = setTimeout(() => run.stop('timeout'), SCRIPT_TIMEOUT_MS);
+  run.done
+    .then(() => {
+      clearTimeout(timer);
+      return cleanup();
+    })
+    .catch(() => {});
   keep(run);
   return run;
 }
@@ -282,11 +338,12 @@ export async function runScript(repoPath, script, paramInput) {
   return { exitCode, output: run.output.text(), durationMs };
 }
 
-/** Starts the run's process, resolving once it is going and rejecting if it can't start. */
-async function launch(run, { program, args, shell = false }, paramEnv) {
-  // What a new terminal would have, so tools set up in the shell profile are found.
-  const env = await loadShellEnv();
-
+/**
+ * Starts a process for the run, resolving once it is going and rejecting if it can't
+ * start. Its output goes to the run. Resolves with `exited`, which resolves with its exit
+ * code once it ends.
+ */
+async function spawnFor(run, { program, args, shell = false }, env) {
   const child = spawn(program, args, {
     cwd: run.repoPath,
     shell,
@@ -294,7 +351,7 @@ async function launch(run, { program, args, shell = false }, paramEnv) {
     // no groups, and a detached process there would open a console window.
     detached: !isWindows,
     windowsHide: true,
-    env: { ...env, ...paramEnv, GITTY_REPO_PATH: run.repoPath, GITTY_SCRIPT_NAME: run.name },
+    env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   run.child = child;
@@ -313,9 +370,73 @@ async function launch(run, { program, args, shell = false }, paramEnv) {
   child.stdout.setEncoding('utf8').on('data', run.append);
   child.stderr.setEncoding('utf8').on('data', run.append);
   child.on('error', (error) => run.append(`\n${error.message}\n`));
-  const timer = setTimeout(() => run.stop('timeout'), SCRIPT_TIMEOUT_MS);
-  child.on('close', (code) => {
-    clearTimeout(timer);
-    run.finish(code ?? 1);
+  return { exited: new Promise((resolve) => child.on('close', (code) => resolve(code ?? 1))) };
+}
+
+/** Starts the run's script, which ends the run when it exits. */
+async function launch(run, launcher, env) {
+  const { exited } = await spawnFor(run, launcher, env);
+  exited.then((code) => run.finish(code));
+}
+
+/**
+ * The environment a setup saved, as the script should get it: without what only the
+ * setup's last line needed, and with the run's own variables kept as they were.
+ */
+async function readSetupEnv(file, env) {
+  const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+  delete saved[SETUP_ENV_FILE];
+  if (!Object.hasOwn(env, 'ELECTRON_RUN_AS_NODE')) delete saved.ELECTRON_RUN_AS_NODE;
+  return { ...saved, GITTY_REPO_PATH: env.GITTY_REPO_PATH, GITTY_SCRIPT_NAME: env.GITTY_SCRIPT_NAME };
+}
+
+/**
+ * Starts the setup, resolving once it is going. When it succeeds, the script starts with
+ * the environment it left. When it fails or is stopped, the run ends there.
+ */
+async function launchWithSetup(run, setup, launcher, env) {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'gitty-setup-'));
+  const removeFolder = () => fs.rm(folder, { recursive: true, force: true }).catch(() => {});
+  const envFile = path.join(folder, 'env.json');
+
+  let exited;
+  try {
+    ({ exited } = await spawnFor(run, setup, { ...env, [SETUP_ENV_FILE]: envFile }));
+  } catch (error) {
+    await removeFolder();
+    throw error;
+  }
+
+  exited.then(async (code) => {
+    try {
+      if (run.stopReason) {
+        run.finish(code || 1);
+        return;
+      }
+      if (code !== 0) {
+        run.append(`\nSetup failed with exit code ${code}, so the script did not run.\n`);
+        run.finish(code);
+        return;
+      }
+      let scriptEnv;
+      try {
+        scriptEnv = await readSetupEnv(envFile, env);
+      } catch {
+        run.append('\nSetup ended without handing over its environment, so the script did not run.\n');
+        run.finish(1);
+        return;
+      }
+      // Stopped while the environment was read: the script never starts.
+      if (run.stopReason) {
+        run.finish(1);
+        return;
+      }
+      await launch(run, launcher, scriptEnv);
+    } catch (error) {
+      run.append(`\n${error.message}\n`);
+      run.finish(1);
+    } finally {
+      await removeFolder();
+    }
   });
 }

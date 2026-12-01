@@ -22,7 +22,7 @@ import {
 import { useTabs } from '../../tabs/TabsContext.jsx';
 import { MonoIdHelper } from '../../utils/MonoIdHelper.js';
 import { colorValueOf, GROUP_COLORS } from './groupColors.js';
-import { groupIdsAfterDrop, reorderIds, UNGROUPED } from './groupMembership.js';
+import { groupIdsAfterDrop, isUngroupedSection, isWorktree, reorderIds, WORKTREES } from './groupMembership.js';
 import { GroupNameDialog } from './GroupNameDialog.jsx';
 import { OpenMonoButton } from './OpenMonoButton.jsx';
 import { RepositoryRow } from './RepositoryRow.jsx';
@@ -45,15 +45,21 @@ function useSectionDrop(section, groups) {
   const reorder = useReorderGroups();
   const [dropAt, setDropAt] = useState(null);
 
+  // Only worktrees belong in Worktrees: anything else dropped there would land in Ungrouped.
+  const fitsSection = (repositoryId) =>
+    section.id !== WORKTREES ||
+    repositories.some((repository) => repository.id === repositoryId && isWorktree(repository));
   const acceptsRepository =
-    drag?.kind === 'repository' && drag.fromSectionId !== section.id;
+    drag?.kind === 'repository' &&
+    drag.fromSectionId !== section.id &&
+    drag.repositoryIds.every(fitsSection);
   // Ungrouped always stays last, so groups only go around other groups.
   const acceptsGroup = drag?.kind === 'group' && section.group && drag.groupId !== section.id;
 
   const onDragOver = (event) => {
     if (acceptsRepository) {
       event.preventDefault();
-      const copy = wantsCopy(event) && section.id !== UNGROUPED;
+      const copy = wantsCopy(event) && !isUngroupedSection(section.id);
       event.dataTransfer.dropEffect = copy ? 'copy' : 'move';
       setDropAt('into');
     } else if (acceptsGroup) {

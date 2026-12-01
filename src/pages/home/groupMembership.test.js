@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupIdsAfterDrop, reorderIds, toggleGroup, UNGROUPED } from './groupMembership.js';
+import { groupIdsAfterDrop, reorderIds, toggleGroup, UNGROUPED, WORKTREES } from './groupMembership.js';
 
 const inGroups = (...groupIds) => ({ id: 'repo', groupIds });
 const ungrouped = { id: 'repo' };
@@ -30,6 +30,7 @@ describe('groupIdsAfterDrop', () => {
 
   it('takes the repository out of every group when dropped on Ungrouped', () => {
     expect(groupIdsAfterDrop(inGroups('a', 'b'), 'a', UNGROUPED)).toEqual([]);
+    expect(groupIdsAfterDrop(inGroups('a', 'b'), 'a', WORKTREES)).toEqual([]);
   });
 
   it('changes nothing when dropped where it already is', () => {
