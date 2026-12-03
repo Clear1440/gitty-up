@@ -15,6 +15,8 @@ version's section.
   its details. Until a commit is pushed the button stays greyed out and says so.
 - **Copy a file's name.** Changed files have *Copy file name* in their right-click menu, beside
   *Copy path*, in the uncommitted changes and in a commit's files.
+- **Right-click a line of a diff** to stage, unstage or discard just that line, pick it out
+  for later, or copy it. On a line that is already picked, the menu acts on every picked line.
 
 ### Changed
 

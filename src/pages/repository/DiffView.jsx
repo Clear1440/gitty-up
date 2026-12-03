@@ -43,6 +43,8 @@ export function DiffView({ file }) {
     [hash, orderedIds],
   );
 
+  const clearSelection = useCallback(() => setSelection({ hash, ids: NO_SELECTION }), [hash]);
+
   const applyLines = useCallback(
     (lines) => run('stageLines', { ...file, fullFile, hash, lines }),
     [run, file, fullFile, hash],
@@ -75,6 +77,7 @@ export function DiffView({ file }) {
         disabled={isBusy}
         onApply={applyLines}
         onDiscard={canDiscard ? discardLines : undefined}
+        onClearSelection={clearSelection}
       />
     );
   };
@@ -89,7 +92,7 @@ export function DiffView({ file }) {
               <Button
                 size="small"
                 type="text"
-                onClick={() => setSelection({ hash, ids: NO_SELECTION })}
+                onClick={clearSelection}
               >
                 Clear
               </Button>
