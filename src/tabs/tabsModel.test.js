@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { findNeighbourTab, keepOnlyTab, moveTab, openTab, rememberTab, removeTab } from './tabsModel.js';
+import {
+  CLOSED_TABS_LIMIT,
+  closeTabs,
+  findNeighbourTab,
+  keepOnlyTab,
+  moveTab,
+  openTab,
+  rememberTab,
+  removeTab,
+  reopenClosedTabs,
+} from './tabsModel.js';
 
 const tab = (repositoryId) => ({ repositoryId, path: `/${repositoryId}` });
 
@@ -83,5 +93,79 @@ describe('findNeighbourTab', () => {
 
   it('returns null for the only tab', () => {
     expect(findNeighbourTab([tab('a')], 'a')).toBeNull();
+  });
+});
+
+describe('closeTabs', () => {
+  it('closes tabs and remembers where they stood', () => {
+    const state = closeTabs({ tabs: [tab('a'), tab('b'), tab('c')], closed: [] }, ['b']);
+    expect(state.tabs).toEqual([tab('a'), tab('c')]);
+    expect(state.closed).toEqual([[{ ...tab('b'), index: 1 }]]);
+  });
+
+  it('remembers tabs closed together as one closing', () => {
+    const state = closeTabs({ tabs: [tab('a'), tab('b'), tab('c')], closed: [] }, ['a', 'c']);
+    expect(state.closed).toHaveLength(1);
+    expect(state.closed[0].map(({ repositoryId }) => repositoryId)).toEqual(['a', 'c']);
+  });
+
+  it('changes nothing when no such tab is open', () => {
+    const state = { tabs: [tab('a')], closed: [] };
+    expect(closeTabs(state, ['z'])).toEqual(state);
+  });
+
+  it('forgets the oldest closings past the limit', () => {
+    let state = { tabs: [], closed: [] };
+    for (let i = 0; i < CLOSED_TABS_LIMIT + 5; i += 1) {
+      state = closeTabs({ tabs: [tab(`t${i}`)], closed: state.closed }, [`t${i}`]);
+    }
+    expect(state.closed).toHaveLength(CLOSED_TABS_LIMIT);
+    expect(state.closed.at(-1)[0].repositoryId).toBe(`t${CLOSED_TABS_LIMIT + 4}`);
+  });
+});
+
+describe('reopenClosedTabs', () => {
+  it('reopens the last tab closed where it was', () => {
+    let state = { tabs: [tab('a'), tab('b'), tab('c')], closed: [] };
+    state = closeTabs(state, ['a']);
+    state = closeTabs(state, ['c']);
+    const { state: next, reopened } = reopenClosedTabs(state);
+    expect(reopened).toEqual([tab('c')]);
+    expect(next.tabs).toEqual([tab('b'), tab('c')]);
+    expect(reopenClosedTabs(next).state.tabs).toEqual([tab('a'), tab('b'), tab('c')]);
+  });
+
+  it('brings back tabs closed together, each in its place', () => {
+    const closed = closeTabs({ tabs: [tab('a'), tab('b'), tab('c'), tab('d')], closed: [] }, [
+      'a',
+      'c',
+      'd',
+    ]);
+    const { state, reopened } = reopenClosedTabs(closed);
+    expect(reopened).toEqual([tab('a'), tab('c'), tab('d')]);
+    expect(state.tabs).toEqual([tab('a'), tab('b'), tab('c'), tab('d')]);
+    expect(state.closed).toEqual([]);
+  });
+
+  it('puts a tab at the end when the tabs before it are gone', () => {
+    const state = { tabs: [tab('a')], closed: [[{ ...tab('z'), index: 5 }]] };
+    expect(reopenClosedTabs(state).state.tabs).toEqual([tab('a'), tab('z')]);
+  });
+
+  it('skips tabs open again since, and repositories that are gone', () => {
+    const state = {
+      tabs: [tab('a')],
+      closed: [[{ ...tab('b'), index: 1 }], [{ ...tab('a'), index: 0 }], [{ ...tab('gone'), index: 0 }]],
+    };
+    const { state: next, reopened } = reopenClosedTabs(state, (id) => id !== 'gone');
+    expect(reopened).toEqual([tab('b')]);
+    expect(next.tabs).toEqual([tab('a'), tab('b')]);
+    expect(next.closed).toEqual([]);
+  });
+
+  it('reopens nothing when nothing was closed', () => {
+    const { state, reopened } = reopenClosedTabs({ tabs: [tab('a')], closed: [] });
+    expect(reopened).toEqual([]);
+    expect(state.tabs).toEqual([tab('a')]);
   });
 });

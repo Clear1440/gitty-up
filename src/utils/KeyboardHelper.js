@@ -10,6 +10,26 @@ export class KeyboardHelper {
     return event.key === 'Enter' && KeyboardHelper.hasCommandKey(event);
   }
 
+  /** Ctrl+W or Cmd+W, which closes the open tab. */
+  static isCloseTabShortcut(event) {
+    return (
+      event.key.toLowerCase() === 'w' &&
+      KeyboardHelper.hasCommandKey(event) &&
+      !event.shiftKey &&
+      !event.altKey
+    );
+  }
+
+  /** Ctrl+Shift+T or Cmd+Shift+T, which reopens the last tab closed, as in a browser. */
+  static isReopenTabShortcut(event) {
+    return (
+      event.key.toLowerCase() === 't' &&
+      KeyboardHelper.hasCommandKey(event) &&
+      Boolean(event.shiftKey) &&
+      !event.altKey
+    );
+  }
+
   /** Whether a key press is meant for a field being typed in, rather than for the page. */
   static isTyping(event) {
     const target = event.target;

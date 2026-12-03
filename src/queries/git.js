@@ -277,12 +277,14 @@ export function useSpanningBranches(repositoryId, { enabled }) {
 }
 
 /** Where each repository would go to work on `branch` across a mono repo's group. */
+export const spanPlanQuery = (repositoryId, branch) => ({
+  queryKey: queryKeys.spanPlan(repositoryId, branch),
+  queryFn: cancellable(({ signal }) => gitApi.getSpanPlan(repositoryId, { branch }, { signal })),
+  // Read fresh each time, as staged changes anywhere decide whether it can go ahead.
+  staleTime: 0,
+  retry: false,
+});
+
 export function useSpanPlan(repositoryId, branch) {
-  return useQuery({
-    queryKey: queryKeys.spanPlan(repositoryId, branch),
-    queryFn: cancellable(({ signal }) => gitApi.getSpanPlan(repositoryId, { branch }, { signal })),
-    // Read fresh each time, as staged changes anywhere decide whether it can go ahead.
-    staleTime: 0,
-    retry: false,
-  });
+  return useQuery(spanPlanQuery(repositoryId, branch));
 }
