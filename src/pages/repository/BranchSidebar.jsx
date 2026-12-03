@@ -30,6 +30,10 @@ const SORT_ITEMS = BRANCH_SORTS.map(({ value, label, hint }) => ({
 }));
 
 const HIDE_GONE_KEY = 'gitty-up.hide-gone-branches';
+const OPEN_SECTIONS_KEY = 'gitty-up.sidebar-open-sections';
+const DEFAULT_OPEN_SECTIONS = ['local', 'remote', 'spanning', 'stashes', 'worktrees'];
+const isSectionList = (value) =>
+  Array.isArray(value) && value.every((key) => typeof key === 'string');
 
 function filterBranches(branches, filter) {
   return branches.filter((branch) => TextHelper.includesIgnoringCase(branch.name, filter));
@@ -92,6 +96,12 @@ export function BranchSidebar({ resizeHandle }) {
   const [hideGone, setHideGone] = useStoredState(HIDE_GONE_KEY, false, {
     isValid: (value) => typeof value === 'boolean',
   });
+  // Which sections are open is one choice for every repository, kept between sessions.
+  const [openSections, setOpenSections] = useStoredState(
+    OPEN_SECTIONS_KEY,
+    DEFAULT_OPEN_SECTIONS,
+    { isValid: isSectionList },
+  );
   const [folderChoices, setFolderOpen] = useFolderChoices(repository.id);
   const [searchParams] = useSearchParams();
   const selectedRef = searchParams.get('focus') ?? searchParams.get('ref');
@@ -153,14 +163,14 @@ export function BranchSidebar({ resizeHandle }) {
       ? []
       : [
           {
-            key: 'tags',
-            label: `Tags (${tags.length})`,
-            children: <TagList tags={tags} filtered={allTags.length > 0} />,
-          },
-          {
             key: 'stashes',
             label: `Stashes (${stashes.length})`,
             children: <StashList stashes={stashes} />,
+          },
+          {
+            key: 'tags',
+            label: `Tags (${tags.length})`,
+            children: <TagList tags={tags} filtered={allTags.length > 0} />,
           },
           {
             key: 'worktrees',
@@ -197,7 +207,13 @@ export function BranchSidebar({ resizeHandle }) {
           <Collapse
             ghost
             size="small"
-            defaultActiveKey={['local', 'remote', 'spanning', 'stashes', 'worktrees']}
+            activeKey={openSections}
+            onChange={(keys) => {
+              // A section this repository doesn't show, such as a mono repo's, keeps its choice.
+              const shown = new Set(sections.map(({ key }) => key));
+              const kept = openSections.filter((key) => !shown.has(key));
+              setOpenSections([...new Set([...kept, ...[keys].flat()])]);
+            }}
             items={sections}
           />
         )}

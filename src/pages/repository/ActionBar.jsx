@@ -5,7 +5,6 @@ import {
   CloudUploadOutlined,
   DownOutlined,
   ExportOutlined,
-  FieldTimeOutlined,
   FileTextOutlined,
   InboxOutlined,
   MergeOutlined,
@@ -15,7 +14,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Divider, Dropdown, Space } from 'antd';
 import clsx from 'clsx';
-import { useMatch, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { AheadBehind } from '../../components/AheadBehind.jsx';
 import { Tooltip } from '../../components/Tooltip.jsx';
 import { useConfirmDanger } from '../../components/useConfirmDanger.js';
@@ -27,7 +26,7 @@ import { useIsAutoFetching } from '../../queries/useAutoFetch.js';
 import { TextHelper } from '../../utils/TextHelper.js';
 import { CommitHelper } from './CommitHelper.js';
 import { AlongsideBranches, MonoMembers } from './MonoMembers.jsx';
-import { ProfileMenu } from './ProfileMenu.jsx';
+import { MoreMenu } from './MoreMenu.jsx';
 import { useRepositoryContext } from './RepositoryContext.js';
 import { ScriptsMenu } from './ScriptsMenu.jsx';
 import { StatusHelper } from './StatusHelper.js';
@@ -90,7 +89,6 @@ export function ActionBar() {
   const { repository, status, run, openDialog, isBusy, pendingAction } = useRepositoryContext();
   const { data: stashes = [] } = useStashes(repository.id);
   const navigate = useNavigate();
-  const onReflog = Boolean(useMatch('/repositories/:repositoryId/reflog'));
   const queryClient = useQueryClient();
   const { message } = App.useApp();
   const confirmDanger = useConfirmDanger();
@@ -291,23 +289,12 @@ export function ActionBar() {
             menuItems={patchMenu}
             onClick={pickPatchFile}
           />
-          <ActionButton
-            label="Reflog"
-            hint={
-              onReflog
-                ? 'Back to the history'
-                : 'Find commits lost to a reset, rebase, amend or deleted branch'
-            }
-            icon={<FieldTimeOutlined />}
-            type={onReflog ? 'primary' : 'default'}
-            onClick={() => navigate(onReflog ? paths.history(repository.id) : paths.reflog(repository.id))}
-          />
         </>
       )}
 
       <div className={styles.trailing}>
-        <ProfileMenu />
         <ScriptsMenu />
+        <MoreMenu />
         {/* Last, so its changing width can never move a button under the cursor. */}
         <CurrentBranch status={status} />
       </div>

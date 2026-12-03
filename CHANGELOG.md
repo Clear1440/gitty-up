@@ -8,6 +8,9 @@ version's section.
 
 ### Added
 
+- **Switch the git profile of many repositories at once.** Select repositories on the
+  Repositories page with ctrl or shift clicks, right-click, and pick a profile under **Git
+  profile**. The one they share is ticked.
 - **Preview a color scheme before picking it.** Settings › Appearance shows a small window of a
   repository, its branch list and history tree included. Hover a scheme in the list, or move to it
   with the arrow keys, and the window shows it in that scheme's colors.
@@ -30,9 +33,17 @@ version's section.
   changes* and discarding lines in a diff act at once, and the message after it has an
   **Undo** button. Ctrl+Z (Cmd+Z) brings them back too. *Discard all changes…* still asks.
 - **Older commits load as you scroll** down the history, instead of with a *Load more* button.
+- **The sidebar remembers which sections you closed.** Close Tags or Stashes once and they
+  stay closed, in every repository and after a restart. Tags now sit below Stashes, above
+  Worktrees.
+- **Reflog and the git profile share one menu.** The button at the right of the toolbar, with
+  the profile's icon, holds both, which leaves the toolbar room for the actions used most.
 
 ### Fixed
 
+- **Pull requests show for those signed in with the GitHub CLI.** Whoever clones over SSH has
+  no https credential stored for git to give, so private repositories showed no pull requests.
+  Gitty Up now also asks `gh auth token`, after `GH_TOKEN` and git's own credentials.
 - **Double-clicking a remote branch of the checked out branch's name pulls it**, even when the
   branch tracks another one. A `topic` made from `origin/main` tracks `main`, so double-clicking
   `origin/topic` used to do nothing. It now pulls `origin/topic` into `topic`, as does its menu's

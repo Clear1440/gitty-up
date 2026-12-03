@@ -1,14 +1,3 @@
-.label {
-  overflow: hidden;
-  max-width: 160px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.caret {
-  font-size: 10px;
-}
-
 .menu {
   max-width: 360px;
 }
@@ -47,10 +36,4 @@
 
 .current {
   color: var(--color-primary);
-}
-
-@media (max-width: 1240px) {
-  .label {
-    display: none;
-  }
 }

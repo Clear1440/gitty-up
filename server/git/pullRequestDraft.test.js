@@ -11,6 +11,9 @@ import {
 import * as mono from './monoService.js';
 import { clearPullRequestCache } from './pullRequests.js';
 
+// The gh signed in on this machine must not count as a token either.
+vi.mock('./hosts/cliToken.js', () => ({ readCliToken: async () => null }));
+
 const GITHUB_URL = 'https://github.com/acme/app.git';
 
 let sandbox;
