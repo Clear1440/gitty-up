@@ -319,7 +319,10 @@ describe('MCP tools for agents', () => {
       expect((await callTool('read_working_file', { repository: workId, path: '.git/config' })).value).toMatch(/inside \.git/);
       expect((await callTool('read_working_file', { repository: workId, path: 'src' })).value).toMatch(/is a folder/);
       expect((await callTool('read_working_file', { repository: workId, path: '../clash/notes.md' })).isError).toBe(true);
+    });
 
+    // Release runs only (CI sets CI): making a symlink needs admin or Developer Mode on Windows.
+    it.runIf(process.env.CI)('refuses a symlink that leads outside the repository', async () => {
       await fs.symlink(path.join(clash, 'notes.md'), path.join(work, 'escape.md'));
       const escape = await callTool('read_working_file', { repository: workId, path: 'escape.md' });
       expect(escape.value).toMatch(/outside the repository/);
