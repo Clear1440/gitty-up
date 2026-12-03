@@ -8,7 +8,8 @@ import {
   LaptopOutlined,
   PullRequestOutlined,
 } from '@ant-design/icons';
-import { Avatar, Button, Empty, Result, Spin, Tag } from 'antd';
+import { useQueryClient } from '@tanstack/react-query';
+import { App, Avatar, Button, Empty, Result, Spin, Tag } from 'antd';
 import clsx from 'clsx';
 import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
@@ -18,7 +19,13 @@ import { ResizeHandle } from '../../components/ResizeHandle.jsx';
 import { TreeIcon } from '../../components/TreeIcon.jsx';
 import { useResizableSizes } from '../../components/useResizableSizes.js';
 import { StashSelection, UNCOMMITTED, paths } from '../../paths.js';
-import { useBranches, useCommits, usePullRequests, useStashes } from '../../queries/git.js';
+import {
+  loadCommitsUntil,
+  useBranches,
+  useCommits,
+  usePullRequests,
+  useStashes,
+} from '../../queries/git.js';
 import { KeyboardHelper } from '../../utils/KeyboardHelper.js';
 import { TextHelper } from '../../utils/TextHelper.js';
 import { useTimeStyle } from '../../utils/useTimeStyle.js';
@@ -28,7 +35,7 @@ import { layoutCommitGraph } from './history/commitGraph.js';
 import { CommitGraphCell, labelOffset } from './history/CommitGraphCell.jsx';
 import { CommitPane } from './history/CommitPane.jsx';
 import { CommitSearch } from './history/CommitSearch.jsx';
-import { findMatches } from './history/commitSearch.js';
+import { findCommitAt, findMatches, reachesBackTo } from './history/commitSearch.js';
 import { GraphTooltipArea } from './history/GraphTooltipArea.jsx';
 import {
   arrangeLabels,
@@ -62,6 +69,15 @@ const PANE_LIMITS = { width: { min: 280, max: 1400 } };
 
 // How far back to page through history for a branch, before leaving it to the user.
 const MAX_COMMITS_SEARCHED = 2_000;
+
+/**
+ * How far back going to a date may load history. Every commit loaded is drawn, so this
+ * stops short of a list too long to scroll smoothly.
+ */
+const MAX_COMMITS_SOUGHT = 5_000;
+
+/** How far below the view older commits start loading, so scrolling rarely meets the end. */
+const LOAD_AHEAD_PX = 800;
 
 function ColumnHeading({ title, label = title, handle, hint, onClick }) {
   return (
@@ -403,8 +419,15 @@ export function HistoryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const ref = searchParams.get('ref') ?? undefined;
   const selectedHash = searchParams.get('commit');
-  const { data: commits, error, isPending, hasNextPage, isFetchingNextPage, fetchNextPage } =
-    useCommits(repository.id, ref);
+  const {
+    data: commits,
+    error,
+    isPending,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  } = useCommits(repository.id, ref);
   const { data: pullRequestList } = usePullRequests(repository.id);
   const { data: stashes = [] } = useStashes(repository.id);
   const selectedStash = StashSelection.toHash(selectedHash);
@@ -491,6 +514,57 @@ export function HistoryPage() {
     row?.scrollIntoView({ block: 'center' });
   }, [currentMatchHash, search.focusRequest]);
 
+  // Going to a date opens the commit made last by then, loading older history to reach it.
+  const queryClient = useQueryClient();
+  const { message } = App.useApp();
+  const [isSeeking, setIsSeeking] = useState(false);
+  /** A row to scroll to once it is on screen, as one just loaded may not be yet. */
+  const pendingScrollRef = useRef(null);
+  useEffect(() => {
+    const hash = pendingScrollRef.current;
+    const row = hash && tableRef.current?.querySelector(`[data-hash="${hash}"]`);
+    if (!row) return;
+    pendingScrollRef.current = null;
+    row.scrollIntoView({ block: 'center' });
+    row.querySelector('button[aria-pressed]')?.focus({ preventScroll: true });
+  });
+
+  const seekDate = async (time) => {
+    setIsSeeking(true);
+    try {
+      const { commits: loaded, isComplete } = await loadCommitsUntil(
+        queryClient,
+        repository.id,
+        ref,
+        (list) => reachesBackTo(list, time),
+        { max: MAX_COMMITS_SOUGHT },
+      );
+      const when = new Date(time).toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+      let target = findCommitAt(loaded, time);
+      if (!target) {
+        // Nothing that old: the oldest commit loaded is as near as it gets.
+        target = loaded.at(-1);
+        if (target) {
+          message.info(
+            isComplete
+              ? `History starts after ${when}, so this is its first commit`
+              : `Went back ${TextHelper.countOf(loaded.length, 'commit')} without reaching ${when}`,
+          );
+        }
+      }
+      if (!target) return;
+      pendingScrollRef.current = target.hash;
+      openCommit(target.hash);
+    } catch (seekError) {
+      message.error(`Could not load older commits: ${seekError.message}`);
+    } finally {
+      setIsSeeking(false);
+    }
+  };
+
   const stepMatch = (step) => {
     if (matches.length === 0) return;
     setSearch((current) => ({
@@ -559,6 +633,29 @@ export function HistoryPage() {
     return () => window.removeEventListener('keydown', stepThroughCommits);
   }, []);
 
+  // Older commits load as the end of the list scrolls near, rather than on a button. A
+  // failed page waits for its Try again button, so it isn't asked for over and over.
+  const loadMoreRef = useRef(null);
+  const loadOlder = useEffectEvent(() => {
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) fetchNextPage();
+  });
+  const loadedCount = commits?.length ?? 0;
+  useEffect(() => {
+    const marker = loadMoreRef.current;
+    const root = scrollAreaRef.current;
+    if (!marker || !root || isFetchingNextPage) return undefined;
+    // Watching afresh after each page reports at once whether the end is still in view,
+    // as it is when a page doesn't fill the screen, so the next one loads too.
+    const observer = new IntersectionObserver(
+      (records) => {
+        if (records.some((record) => record.isIntersecting)) loadOlder();
+      },
+      { root, rootMargin: `0px 0px ${LOAD_AHEAD_PX}px 0px` },
+    );
+    observer.observe(marker);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, loadedCount]);
+
   /** Picks a branch from a commit's labels, as the sidebar would, and opens that commit. */
   const selectBranch = (branch, hash) => {
     setSearchParams(
@@ -616,6 +713,8 @@ export function HistoryPage() {
             canSearchOlder={hasNextPage}
             isSearchingOlder={isFetchingNextPage}
             onSearchOlder={() => fetchNextPage()}
+            onSeekDate={seekDate}
+            isSeeking={isSeeking}
           />
         )}
         {/* Takes focus from clicks on rows, so arrow keys go on from the row clicked. */}
@@ -687,10 +786,17 @@ export function HistoryPage() {
             </GraphTooltipArea>
           </div>
           {hasNextPage && (
-            <div className={styles.loadMore}>
-              <Button loading={isFetchingNextPage} onClick={() => fetchNextPage()}>
-                Load more
-              </Button>
+            <div ref={loadMoreRef} className={styles.loadMore} aria-live="polite">
+              {isFetchNextPageError ? (
+                <>
+                  Could not load older commits.
+                  <Button size="small" onClick={() => fetchNextPage()}>
+                    Try again
+                  </Button>
+                </>
+              ) : (
+                isFetchingNextPage && <Spin size="small" aria-label="Loading older commits" />
+              )}
             </div>
           )}
         </div>

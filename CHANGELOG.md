@@ -14,6 +14,22 @@ version's section.
 - **zsh for `.gitty` scripts.** `"shell": "zsh"` runs a command after loading your `.zshrc`, so
   its aliases and functions work as in a terminal, and `.zsh` files run with zsh. Scripts also
   find your login shell's setup when the app was started without `SHELL` set.
+- **Go to a date in the history.** Ctrl+F (Cmd+F) now has a date and time picker beside the
+  search box. Pick a moment and the history opens the last commit made by then, loading older
+  commits as far back as it needs to.
+- **Open a commit on GitHub**, GitLab or Bitbucket, from its right-click menu or the button in
+  its details. Until a commit is pushed the button stays greyed out and says so.
+- **Copy a file's name.** Changed files have *Copy file name* in their right-click menu, beside
+  *Copy path*, in the uncommitted changes and in a commit's files.
+- **Right-click a line of a diff** to stage, unstage or discard just that line, pick it out
+  for later, or copy it. On a line that is already picked, the menu acts on every picked line.
+
+### Changed
+
+- **Discarding changes no longer asks first.** A file's discard button, its menu's *Discard
+  changes* and discarding lines in a diff act at once, and the message after it has an
+  **Undo** button. Ctrl+Z (Cmd+Z) brings them back too. *Discard all changes…* still asks.
+- **Older commits load as you scroll** down the history, instead of with a *Load more* button.
 
 ### Fixed
 

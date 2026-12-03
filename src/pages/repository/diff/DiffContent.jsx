@@ -1,12 +1,14 @@
 import { ColumnWidthOutlined } from '@ant-design/icons';
-import { Button, Empty, Segmented } from 'antd';
+import { Button, Dropdown, Empty, Segmented } from 'antd';
 import clsx from 'clsx';
 import { useMemo, useState } from 'react';
 import { Tooltip } from '../../../components/Tooltip.jsx';
+import { useCopyToClipboard } from '../../../utils/useCopyToClipboard.js';
 import { useStoredState } from '../../../utils/useStoredState.js';
 import styles from '../DiffView.module.css';
 import { HunkRow, LineRow, PairRow } from './DiffRows.jsx';
 import { buildRows, toDiffView } from './diffRows.js';
+import { lineMenuItems } from './lineMenu.js';
 import { annotateWordChanges } from './wordDiff.js';
 
 const MAX_ROWS = 3_000;
@@ -157,12 +159,75 @@ function useActiveLine() {
   };
 }
 
+/** Text highlighted inside `container`, or '' if there is none there. */
+function selectedTextIn(container) {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return '';
+  return container.contains(selection.anchorNode) ? selection.toString() : '';
+}
+
+/**
+ * The right-click menu on a diff's lines. One menu serves every line, held open at the
+ * pointer by an empty anchor, so a long diff doesn't carry one per line. A right-click
+ * anywhere but on a line keeps the browser's own menu.
+ */
+function useLineMenu({ hunks, selected, buildActions, menuProps }) {
+  const [menu, setMenu] = useState(null);
+  const copy = useCopyToClipboard();
+  const lines = useMemo(() => hunks.flatMap((hunk) => hunk.lines), [hunks]);
+  const lineById = useMemo(() => new Map(lines.map((line) => [line.id, line])), [lines]);
+
+  const onContextMenu = (event) => {
+    const id = event.target.closest?.('[data-menu-line]')?.dataset.menuLine;
+    const line = id === undefined ? undefined : lineById.get(Number(id));
+    if (!line) return;
+    event.preventDefault();
+    setMenu({
+      x: event.clientX,
+      y: event.clientY,
+      line,
+      textSelected: selectedTextIn(event.currentTarget),
+    });
+  };
+
+  const close = () => setMenu(null);
+  const items = menu
+    ? lineMenuItems({
+        ...menuProps,
+        line: menu.line,
+        lines,
+        selected,
+        textSelected: menu.textSelected,
+        actions: { ...buildActions(), copy },
+      })
+    : [];
+
+  const element = menu && (
+    <Dropdown
+      open
+      trigger={['contextMenu']}
+      placement="bottomLeft"
+      menu={{ items, onClick: close }}
+      onOpenChange={(open) => !open && close()}
+    >
+      <span
+        className={styles.menuAnchor}
+        style={{ left: menu.x, top: menu.y }}
+        aria-hidden="true"
+      />
+    </Dropdown>
+  );
+
+  return { onContextMenu, element };
+}
+
 /**
  * Renders a parsed diff in one of the views. Without `onApply` it is read-only, with
  * nothing to click or select and no hunk actions. With it, a click on a changed line
  * calls `onApply` with just that line, and a shift or ctrl click calls `onToggle`. With
  * `onDiscard` too, hunks and lines offer to throw their changes away. While
  * `view.ignoreWhitespace` is on, those actions stay in sight but are turned off.
+ * Right-clicking a line offers the same, plus copying it, and `onClearSelection`.
  */
 export function DiffContent({
   diff,
@@ -175,6 +240,7 @@ export function DiffContent({
   disabled,
   onApply,
   onDiscard,
+  onClearSelection,
 }) {
   const { layout } = toDiffView(view);
   const annotated = useMemo(() => annotateWordChanges(hunks, { maxRows: MAX_ROWS }), [hunks]);
@@ -201,6 +267,13 @@ export function DiffContent({
       : {};
   }, [onApply, onDiscard, onToggle, disabled, lineLabel, blockedReason]);
 
+  const lineMenu = useLineMenu({
+    hunks,
+    selected,
+    menuProps: { verb: lineLabel ?? 'Stage', disabled, blockedReason },
+    buildActions: () => ({ onApply, onDiscard, onToggle, onClearSelection }),
+  });
+
   if (hunks.length === 0) return <PlainDiff diff={diff} />;
 
   return (
@@ -208,6 +281,7 @@ export function DiffContent({
       <div
         className={clsx(styles.diff, layout === 'split' && styles.splitDiff)}
         {...(onApply && !blockedReason ? handlers : {})}
+        onContextMenu={lineMenu.onContextMenu}
       >
         {rows.slice(0, MAX_ROWS).map((row) => {
           if (row.type === 'hunk') {
@@ -250,6 +324,7 @@ export function DiffContent({
         })}
       </div>
       <TruncationNotice total={rows.length} />
+      {lineMenu.element}
     </>
   );
 }

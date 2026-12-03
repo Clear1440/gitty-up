@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { encodeBranchPath, matchRemotePath, splitRepositoryPath } from './hostApi.js';
+import { bitbucket } from './bitbucket.js';
+import { github } from './github.js';
+import { gitlab } from './gitlab.js';
 
 describe('matchRemotePath', () => {
   it.each([
@@ -38,5 +41,20 @@ describe('splitRepositoryPath', () => {
 describe('encodeBranchPath', () => {
   it('keeps slashes and encodes the rest', () => {
     expect(encodeBranchPath('feature/a b#1')).toBe('feature/a%20b%231');
+  });
+});
+
+describe('commit pages', () => {
+  it('links a commit on each host', () => {
+    const hash = 'abc123';
+    expect(github.commitUrl({ owner: 'acme', repo: 'widgets' }, hash)).toBe(
+      'https://github.com/acme/widgets/commit/abc123',
+    );
+    expect(gitlab.commitUrl({ path: 'group/sub/widgets' }, hash)).toBe(
+      'https://gitlab.com/group/sub/widgets/-/commit/abc123',
+    );
+    expect(bitbucket.commitUrl({ workspace: 'acme', repo: 'widgets' }, hash)).toBe(
+      'https://bitbucket.org/acme/widgets/commits/abc123',
+    );
   });
 });

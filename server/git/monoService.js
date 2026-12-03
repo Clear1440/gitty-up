@@ -404,6 +404,12 @@ export async function getCommitDetails(mono, monoHash) {
   return toMonoCommit(member, await git.getCommitDetails(member.path, hash));
 }
 
+/** A commit's web page, on its own repository's host. */
+export function getCommitLink(mono, monoHash) {
+  const { member, hash } = resolveCommit(mono, monoHash);
+  return git.getCommitLink(member.path, hash);
+}
+
 export function getCommitDiff(mono, { hash: monoHash, ...options }) {
   const { member, hash } = resolveCommit(mono, monoHash);
   return git.getCommitDiff(member.path, { ...options, hash });
@@ -419,9 +425,10 @@ export function stageLines(mono, { filePath, ...options }) {
   return git.stageLines(member.path, { ...options, filePath: path });
 }
 
-export function discardLines(mono, { filePath, ...options }) {
+export async function discardLines(mono, { filePath, ...options }) {
   const { member, path } = findMember(mono, filePath);
-  return git.discardLines(member.path, { ...options, filePath: path });
+  const { backup } = await git.discardLines(member.path, { ...options, filePath: path });
+  return { backup: toMonoBackup(member, backup) };
 }
 
 export async function getConflict(mono, { filePath, ...options }) {
@@ -664,8 +671,36 @@ export async function unstage(mono, { paths } = {}) {
   await onPaths(mono, paths, ({ path }, ownPaths) => git.unstage(path, { paths: ownPaths }));
 }
 
+/** A member's backup from a discard, with its paths as the mono repo knows them. */
+function toMonoBackup(member, backup) {
+  return backup && backup.map((file) => ({ ...file, path: `${member.prefix}/${file.path}` }));
+}
+
+/** One backup for the whole discard, or null if any repository could not keep its files. */
+function joinBackups(backups) {
+  return backups.some((backup) => !backup) ? null : backups.flat();
+}
+
 export async function discard(mono, { paths }) {
-  await onPaths(mono, paths, ({ path }, ownPaths) => git.discard(path, { paths: ownPaths }));
+  const results = await onPaths(mono, paths, async (member, ownPaths) =>
+    toMonoBackup(member, (await git.discard(member.path, { paths: ownPaths })).backup),
+  );
+  return { backup: joinBackups(results) };
+}
+
+/** Puts back what a discard threw away, each file in its own repository. */
+export async function restoreFiles(mono, { files }) {
+  if (!Array.isArray(files) || files.some((file) => typeof file?.path !== 'string')) {
+    throw ApiError.badRequest('"files" must be a backup from a discard.');
+  }
+  const byMember = new Map();
+  for (const file of files) {
+    const { member, path } = findMember(mono, file.path);
+    byMember.set(member, [...(byMember.get(member) ?? []), { ...file, path }]);
+  }
+  await forEachMember([...byMember.keys()], (member) =>
+    git.restoreFiles(member.path, { files: byMember.get(member) }),
+  );
 }
 
 export async function discardAll(mono) {

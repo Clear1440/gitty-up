@@ -14,6 +14,7 @@ import { gitlab } from './gitlab.js';
  * - `findCredential(repoPath)`: what to call its API with, or null.
  * - `list(repository, credential)`: open pull requests, as
  *   `{ number, title, url, branch, draft, review, checks }`. Rejects on failure.
+ * - `commitUrl(repository, hash)`: the web page of a commit.
  * - `newPullRequestUrl(repository, { base, head, title, body, draft })`: the web page
  *   that starts one, filled in as far as it allows.
  * - `create(repository, credential, input)`, optional: makes one through the API.

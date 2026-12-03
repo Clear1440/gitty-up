@@ -1,13 +1,19 @@
 import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
-import { useCallback } from 'react';
+import { createElement, useCallback, useEffect, useRef } from 'react';
 import { gitApi } from '../api';
+import { UndoableMessage } from '../components/UndoableMessage.jsx';
 import { MonoIdHelper } from '../utils/MonoIdHelper.js';
 import { TextHelper } from '../utils/TextHelper.js';
 import { mutationKeys, queryKeys } from './queryKeys.js';
 import { refreshTogether } from './refreshTogether.js';
 import { statusQuery } from './git.js';
-import { recordAction, recordFailedAction, takeUndoStep } from './undoHistory.js';
+import {
+  recordAction,
+  recordFailedAction,
+  takeUndoStep,
+  takeUndoStepOf,
+} from './undoHistory.js';
 
 /** A mono repo reports on each of its repositories, a line apiece. */
 const MULTILINE = { whiteSpace: 'pre-line' };
@@ -132,7 +138,16 @@ const GIT_ACTIONS = {
     success: ({ path, remove }) => (remove ? `Deleted ${path}` : `Resolved ${path}`),
   },
   unresolveConflict: { run: gitApi.unresolveConflict, title: 'Undo resolving' },
-  discard: { run: gitApi.discard, title: 'Discard', success: () => 'Changes discarded' },
+  discard: {
+    run: gitApi.discard,
+    title: 'Discard',
+    success: ({ paths }) =>
+      paths.length === 1
+        ? `Discarded the changes to ${paths[0]}`
+        : `Discarded the changes to ${TextHelper.countOf(paths.length, 'file')}`,
+  },
+  // Only ever an undo, which says what it brought back itself.
+  restoreFiles: { run: gitApi.restoreFiles, title: 'Undo discard' },
   discardAll: {
     run: gitApi.discardAll,
     title: 'Discard all',
@@ -215,6 +230,11 @@ const GIT_ACTIONS = {
 
 const partialKey = (repositoryId, name) => `partial-${repositoryId}-${name}`;
 
+/** Actions that run without asking first, as their toast offers to take them back. */
+const OFFERS_UNDO = new Set(['discard', 'discardLines']);
+/** Long enough to read the toast and reach its Undo button. */
+const UNDO_OFFER_SECONDS = 8;
+
 /**
  * Runs git actions for a repository. Results are reported to the user here, so
  * callers only need to know whether to carry on.
@@ -223,6 +243,8 @@ export function useGitActions(repositoryId) {
   const queryClient = useQueryClient();
   const { message, notification } = App.useApp();
   const mutationKey = mutationKeys.gitAction(repositoryId);
+  /** Takes back one step from a toast's Undo button. Set below, once `run` exists. */
+  const undoRef = useRef(null);
 
   // A mono repo's actions land in its members, which have tabs of their own.
   const affectedKey = MonoIdHelper.isMonoId(repositoryId)
@@ -247,10 +269,27 @@ export function useGitActions(repositoryId) {
     },
     mutationFn: ({ name, input }) => GIT_ACTIONS[name].run(repositoryId, input),
     onSuccess: (result, { name, input, isUndo }, context) => {
-      if (!isUndo) recordAction(repositoryId, name, input, context?.statusBefore);
+      const step = isUndo
+        ? null
+        : recordAction(repositoryId, name, input, context?.statusBefore, result);
       // Many actions run with no input, such as a plain push, and messages read from it.
       const text = GIT_ACTIONS[name].success?.(input ?? {}, result);
-      if (text) message.success(text);
+      if (text && step && OFFERS_UNDO.has(name)) {
+        const key = `undo-${repositoryId}-${name}`;
+        message.success({
+          key,
+          duration: UNDO_OFFER_SECONDS,
+          content: createElement(UndoableMessage, {
+            text,
+            onUndo: () => {
+              message.destroy(key);
+              undoRef.current?.(step);
+            },
+          }),
+        });
+      } else if (text) {
+        message.success(text);
+      }
       // A retry that worked has dealt with whatever this action last left unfinished.
       notification.destroy(partialKey(repositoryId, name));
     },
@@ -332,6 +371,20 @@ export function useGitActions(repositoryId) {
 
   /** Takes this repository's latest undo step, or null. See undoHistory.js. */
   const takeUndo = useCallback(() => takeUndoStep(repositoryId), [repositoryId]);
+
+  // An Undo button on a toast takes back that one action, if Ctrl+Z hasn't already.
+  useEffect(() => {
+    undoRef.current = async (step) => {
+      if (!takeUndoStepOf(repositoryId, step)) {
+        message.info('That was undone already');
+        return;
+      }
+      for (const { name, input } of step.actions) {
+        if (!(await run(name, input, { isUndo: true }))) return;
+      }
+      message.success(step.label);
+    };
+  }, [repositoryId, run, message]);
 
   return {
     run,

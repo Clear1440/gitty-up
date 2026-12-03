@@ -1,8 +1,10 @@
-import { CloseOutlined } from '@ant-design/icons';
+import { CloseOutlined, ExportOutlined, GithubOutlined, GitlabOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useMemo, useState } from 'react';
 import { RelativeTime } from '../../../components/RelativeTime.jsx';
-import { useCommitDetails, useCommitDiff } from '../../../queries/git.js';
+import { Tooltip } from '../../../components/Tooltip.jsx';
+import { useCommitDetails, useCommitDiff, useCommitLink } from '../../../queries/git.js';
+import { LinkHelper } from '../../../utils/LinkHelper.js';
 import { CommitHelper } from '../CommitHelper.js';
 import { DiffContent, DiffViewToggle, EmptyDiff, useDiffViewMode } from '../diff/DiffContent.jsx';
 import { parseDiff } from '../diff/diffRows.js';
@@ -11,6 +13,8 @@ import { useRepositoryContext } from '../RepositoryContext.js';
 import { RepositoryTag } from '../RepositoryTag.jsx';
 import styles from './CommitPane.module.css';
 import { FilesAndDiff } from './FilesAndDiff.jsx';
+import stashStyles from './StashPane.module.css';
+import { useFileMenu } from './useFileMenu.js';
 
 function CommitFileDiff({ hash, file }) {
   const { repository } = useRepositoryContext();
@@ -43,6 +47,7 @@ function CommitFileDiff({ hash, file }) {
 
 function CommitBody({ commit }) {
   const [selectedPath, setSelectedPath] = useState(null);
+  const { copyItems } = useFileMenu();
   const { files } = commit;
   const file = files.find(({ path }) => path === selectedPath) ?? files[0];
 
@@ -57,11 +62,48 @@ function CommitBody({ commit }) {
           isSelected={({ path }) => path === file.path}
           onSelect={({ path }) => setSelectedPath(path)}
           renderActions={() => null}
+          getMenuItems={(row) => copyItems([row])}
         />
       }
     >
       <CommitFileDiff hash={commit.hash} file={file} />
     </FilesAndDiff>
+  );
+}
+
+const HOST_ICONS = { GitHub: GithubOutlined, GitLab: GitlabOutlined };
+
+/**
+ * Opens the commit on its remote's website. Greyed out until it is pushed, as the page
+ * would not be found, and left out for remotes on no host Gitty Up knows.
+ */
+function OpenOnHostButton({ hash }) {
+  const { repository } = useRepositoryContext();
+  const { data: link } = useCommitLink(repository.id, hash);
+  if (!link) return null;
+
+  const Icon = HOST_ICONS[link.hostName] ?? ExportOutlined;
+  const button = (
+    <Button
+      size="small"
+      icon={<Icon />}
+      disabled={!link.pushed}
+      onClick={() => LinkHelper.openExternal(link.url)}
+    >
+      Open on {link.hostName}
+    </Button>
+  );
+  return (
+    <div className={stashStyles.actions}>
+      {link.pushed ? (
+        button
+      ) : (
+        // A disabled button fires no hover events, so a wrapper carries the tooltip.
+        <Tooltip title={`Not on ${link.remote} yet. Push it to see it on ${link.hostName}.`}>
+          <span>{button}</span>
+        </Tooltip>
+      )}
+    </div>
   );
 }
 
@@ -95,6 +137,7 @@ export function CommitPane({ hash, onClose, resizeHandle }) {
           {CommitHelper.isMerge(commit) && (
             <p className={styles.meta}>Merge commit, compared with its first parent.</p>
           )}
+          <OpenOnHostButton hash={commit.hash} />
         </header>
         <CommitBody commit={commit} />
       </>

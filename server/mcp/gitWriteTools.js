@@ -309,7 +309,10 @@ export const GIT_WRITE_TOOLS = [
     properties: { paths: PATHS('Files to discard, relative to the repository root.') },
     required: ['paths'],
     destructive: true,
-    run: (repoPath, args) => git.discard(repoPath, { paths: readPaths(args, 'paths', { required: true }) }),
+    // The backup it answers with is for the app's own undo, not something to report.
+    run: async (repoPath, args) => {
+      await git.discard(repoPath, { paths: readPaths(args, 'paths', { required: true }) });
+    },
   }),
   writeTool({
     name: 'commit',

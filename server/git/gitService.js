@@ -197,6 +197,48 @@ export async function getPullRequestUrl(repoPath, number) {
 }
 
 /**
+ * Where commit `hash` can be seen on the web, as `{ url, hostName, remote, pushed }`: on
+ * the first remote, the default one first, whose branches hold it, or else on the
+ * default remote with `pushed` false, as the page would not be found until it is pushed.
+ * Null when no remote is on a host Gitty Up knows. Reads no network, so `pushed` is as of
+ * the last fetch.
+ */
+export async function getCommitLink(repoPath, hash) {
+  if (typeof hash !== 'string' || !/^[0-9a-f]{4,64}$/i.test(hash)) {
+    throw ApiError.badRequest(`Invalid commit: ${hash}`);
+  }
+  const fullHash = (
+    await runGit(repoPath, ['rev-parse', '--verify', '--quiet', `${hash}^{commit}`]).catch(() => '')
+  ).trim();
+  if (!fullHash) throw ApiError.notFound(`Unknown commit: ${hash}`);
+
+  const remotes = await getRemotes(repoPath);
+  const urls = await Promise.all(
+    remotes.map((remote) => runGit(repoPath, ['remote', 'get-url', remote]).catch(() => '')),
+  );
+  const defaultRemote = GitRefHelper.pickDefaultRemote(remotes);
+  const hosted = remotes
+    .map((remote, index) => ({ remote, found: findRemoteHost(urls[index].trim()) }))
+    .filter(({ found }) => found)
+    .sort((a, b) => Number(b.remote === defaultRemote) - Number(a.remote === defaultRemote));
+  if (hosted.length === 0) return null;
+
+  const holding = (
+    await runGit(repoPath, ['for-each-ref', '--contains', fullHash, '--format=%(refname)', 'refs/remotes'])
+  )
+    .split('\n')
+    .filter(Boolean);
+  const holds = (remote) => holding.some((ref) => ref.startsWith(`refs/remotes/${remote}/`));
+  const { remote, found } = hosted.find((candidate) => holds(candidate.remote)) ?? hosted[0];
+  return {
+    url: found.host.commitUrl(found.repository, fullHash),
+    hostName: found.host.name,
+    remote,
+    pushed: holds(remote),
+  };
+}
+
+/**
  * When the repository last fetched, as an ISO time, or null if it never has. Git touches
  * FETCH_HEAD on every fetch and pull, so its age says how stale the remote branches are.
  */
@@ -692,7 +734,10 @@ export async function discardLines(repoPath, { lines, hash, ...diffOptions }) {
   const patch = buildPatch(diff, lines, { reverse: true });
   if (!patch) throw ApiError.badRequest('Select at least one changed line.');
 
-  await runGit(repoPath, ['apply', '--whitespace=nowarn', '--reverse', '-'], { input: patch });
+  const backup = await withBackup(repoPath, [diffOptions.filePath], () =>
+    runGit(repoPath, ['apply', '--whitespace=nowarn', '--reverse', '-'], { input: patch }),
+  );
+  return { backup };
 }
 
 /** Turns a failed command into a clearer error when it stopped on conflicts. */
@@ -1214,19 +1259,135 @@ export async function unstage(repoPath, { paths } = {}) {
   await runGitOnPaths(repoPath, ['reset', '--quiet', ...(paths ? ['--', ...paths] : [])]);
 }
 
+const BLOB_HASH = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
+/**
+ * Each file's working tree copy as `{ path, blob, mode }`: the git object its bytes hash
+ * to, or null when there is no file, and its permission bits. With `write`, the bytes are
+ * kept in git's object store, so they can be put back later. They are taken as they are
+ * on disk, without line ending conversion, to come back byte for byte. Null when a path
+ * is a symlink or folder, which this can't keep.
+ */
+async function snapshotFiles(repoPath, filePaths, { write = false } = {}) {
+  const stats = await Promise.all(
+    filePaths.map((filePath) => fs.lstat(workingFilePath(repoPath, filePath)).catch(() => null)),
+  );
+  if (stats.some((stat) => stat && !stat.isFile())) return null;
+
+  const present = filePaths.filter((_, index) => stats[index]);
+  const output =
+    present.length === 0
+      ? ''
+      : await runGit(
+          repoPath,
+          ['hash-object', ...(write ? ['-w'] : []), '--no-filters', '--stdin-paths'],
+          { input: present.join('\n') },
+        );
+  const hashes = output.split('\n').filter(Boolean);
+  const blobs = new Map(present.map((filePath, index) => [filePath, hashes[index] ?? null]));
+  return filePaths.map((filePath, index) => ({
+    path: filePath,
+    blob: blobs.get(filePath) ?? null,
+    mode: stats[index] ? stats[index].mode & 0o777 : null,
+  }));
+}
+
+/**
+ * Runs `change`, which rewrites some files in the working tree, and resolves with a
+ * backup that restoreFiles takes to put them back: `[{ path, before, after, mode }]`,
+ * where `before` and `after` are the files' blobs either side, null for no file. The
+ * backup is null when a file could not be kept, and then the change runs anyway.
+ */
+async function withBackup(repoPath, filePaths, change) {
+  if (filePaths.length === 0) {
+    await change();
+    return [];
+  }
+  const before = await snapshotFiles(repoPath, filePaths, { write: true });
+  await change();
+  if (!before) return null;
+  const after = await snapshotFiles(repoPath, filePaths);
+  if (!after) return null;
+  return before.map(({ path: filePath, blob, mode }, index) => ({
+    path: filePath,
+    before: blob,
+    after: after[index].blob,
+    mode,
+  }));
+}
+
+/**
+ * Throws away the unstaged changes to `paths`, and deletes them if untracked. Resolves
+ * with `{ backup }`, which restoreFiles takes to undo it: see withBackup.
+ */
 export async function discard(repoPath, { paths }) {
   const { unstaged } = await getStatus(repoPath);
   const selected = unstaged.filter((file) => paths.includes(file.path));
   const untracked = selected.filter((file) => file.status === 'untracked');
   const tracked = selected.filter((file) => file.status !== 'untracked');
 
-  if (tracked.length > 0) {
-    const trackedPaths = tracked.map((file) => file.path);
-    await runGitOnPaths(repoPath, ['restore', '--worktree', '--', ...trackedPaths]);
+  const backup = await withBackup(
+    repoPath,
+    selected.map((file) => file.path),
+    async () => {
+      if (tracked.length > 0) {
+        const trackedPaths = tracked.map((file) => file.path);
+        await runGitOnPaths(repoPath, ['restore', '--worktree', '--', ...trackedPaths]);
+      }
+      if (untracked.length > 0) {
+        const untrackedPaths = untracked.map((file) => file.path);
+        await runGitOnPaths(repoPath, ['clean', '--force', '--', ...untrackedPaths]);
+      }
+    },
+  );
+  return { backup };
+}
+
+function readBackup(files) {
+  const isBlob = (value) => value === null || (typeof value === 'string' && BLOB_HASH.test(value));
+  const isValid =
+    Array.isArray(files) &&
+    files.length > 0 &&
+    files.every(
+      (file) =>
+        file &&
+        typeof file.path === 'string' &&
+        isBlob(file.before) &&
+        isBlob(file.after) &&
+        (file.mode === null || file.mode === undefined || Number.isInteger(file.mode)),
+    );
+  if (!isValid) throw ApiError.badRequest('"files" must be a backup from a discard.');
+  return files;
+}
+
+/**
+ * Puts files back as a discard found them, from the backup it answered with. A file
+ * changed since then is not overwritten: nothing is put back, and this says which.
+ */
+export async function restoreFiles(repoPath, { files }) {
+  const backup = readBackup(files);
+  const filePaths = backup.map((file) => file.path);
+  const current = await snapshotFiles(repoPath, filePaths);
+  const changed = current
+    ? backup.filter((file, index) => current[index].blob !== file.after).map((file) => file.path)
+    : filePaths;
+  if (changed.length > 0) {
+    const which = changed.length === 1 ? changed[0] : TextHelper.countOf(changed.length, 'file');
+    throw ApiError.gitFailure(
+      `${which} changed after the discard, so nothing was put back, to keep that change.`,
+    );
   }
-  if (untracked.length > 0) {
-    const untrackedPaths = untracked.map((file) => file.path);
-    await runGitOnPaths(repoPath, ['clean', '--force', '--', ...untrackedPaths]);
+
+  for (const { path: filePath, before, mode } of backup) {
+    const target = workingFilePath(repoPath, filePath);
+    if (before === null) {
+      await fs.rm(target, { force: true });
+      continue;
+    }
+    const content = await runGit(repoPath, ['cat-file', 'blob', before], { encoding: 'buffer' });
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, content);
+    if (mode !== null && mode !== undefined) await fs.chmod(target, mode).catch(() => {});
   }
 }
 
