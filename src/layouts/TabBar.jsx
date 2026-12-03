@@ -8,7 +8,7 @@ import { Tooltip } from '../components/Tooltip.jsx';
 import { paths } from '../paths.js';
 import { useRepositories, useRepositoryGroups } from '../queries/repositories.js';
 import { useTabs } from '../tabs/TabsContext.jsx';
-import { findNeighbourTab } from '../tabs/tabsModel.js';
+import { findNeighbourTab, reopenClosedTabs as reopenClosedTabsOf } from '../tabs/tabsModel.js';
 import { KeyboardHelper } from '../utils/KeyboardHelper.js';
 import { MonoIdHelper } from '../utils/MonoIdHelper.js';
 import styles from './TabBar.module.css';
@@ -97,7 +97,7 @@ function useTabDrag(onMove) {
 
 export function TabBar({ activeRepositoryId, isSettings = false }) {
   const navigate = useNavigate();
-  const { tabs, closeTab, closeOtherTabs, moveTab } = useTabs();
+  const { tabs, closedTabs, closeTab, closeOtherTabs, moveTab, reopenClosedTabs } = useTabs();
   const { data: repositories } = useRepositories();
   const { data: groups } = useRepositoryGroups();
   const wrapTab = useTabDrag(moveTab);
@@ -147,7 +147,25 @@ export function TabBar({ activeRepositoryId, isSettings = false }) {
       const neighbour = findNeighbourTab(openTabs, repositoryId);
       navigate(neighbour ? neighbour.path : paths.home());
     }
-    closeTab(repositoryId);
+    closeTab(repositoryId, { reopenable: true });
+  };
+
+  // Until the lists load, a tab can't be checked against them, so it is given the benefit.
+  const canReopen = (repositoryId) => !repositories || !groups || Boolean(nameOf(repositoryId));
+  const canReopenAny = reopenClosedTabsOf({ tabs, closed: closedTabs }, canReopen).reopened.length > 0;
+
+  /**
+   * Brings back the last tabs closed, as Ctrl+Shift+T does in a browser. A single tab
+   * opens as well; several closed together come back behind the one being shown.
+   */
+  const handleReopen = () => {
+    const { reopened } = reopenClosedTabsOf({ tabs, closed: closedTabs }, canReopen);
+    if (reopened.length === 0) return;
+    reopenClosedTabs(canReopen);
+    if (reopened.length === 1) {
+      setSwitching({ from: activeKey, to: reopened[0].repositoryId });
+      navigate(reopened[0].path);
+    }
   };
 
   /**
@@ -169,6 +187,13 @@ export function TabBar({ activeRepositoryId, isSettings = false }) {
         label: key === HOME_TAB ? 'Close all tabs' : 'Close other tabs',
         disabled: others.length === 0,
       },
+      { type: 'divider' },
+      {
+        key: 'reopen',
+        label: 'Reopen closed tab',
+        extra: 'Ctrl+Shift+T',
+        disabled: !canReopenAny,
+      },
     ];
   };
 
@@ -181,6 +206,7 @@ export function TabBar({ activeRepositoryId, isSettings = false }) {
         onClick: ({ key: action }) => {
           if (action === 'close') handleClose(node.key);
           else if (action === 'close-others') handleCloseOthers(node.key);
+          else if (action === 'reopen') handleReopen();
         },
       }}
     >
@@ -218,16 +244,19 @@ export function TabBar({ activeRepositoryId, isSettings = false }) {
   const closeActiveTab = useEffectEvent(() => {
     if (activeKey !== HOME_TAB) handleClose(activeKey);
   });
+  // Ctrl+Shift+T (Cmd+Shift+T) reopens the last tab closed. A browser keeps this one for
+  // itself, so it only reaches the page in the desktop app.
+  const reopenLastClosed = useEffectEvent(() => handleReopen());
   useEffect(() => {
     const handleKeyDown = (event) => {
-      const isCloseTab =
-        event.key.toLowerCase() === 'w' &&
-        KeyboardHelper.hasCommandKey(event) &&
-        !event.shiftKey &&
-        !event.altKey;
-      if (!isCloseTab || document.querySelector('.ant-modal')) return;
-      event.preventDefault();
-      closeActiveTab();
+      if (document.querySelector('.ant-modal')) return;
+      if (KeyboardHelper.isCloseTabShortcut(event)) {
+        event.preventDefault();
+        closeActiveTab();
+      } else if (KeyboardHelper.isReopenTabShortcut(event)) {
+        event.preventDefault();
+        reopenLastClosed();
+      }
     };
     const handleCloseRequest = () => {
       if (!document.querySelector('.ant-modal')) closeActiveTab();

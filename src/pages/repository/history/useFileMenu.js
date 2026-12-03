@@ -1,4 +1,3 @@
-import { useConfirmDanger } from '../../../components/useConfirmDanger.js';
 import { PathHelper } from '../../../utils/PathHelper.js';
 import { TextHelper } from '../../../utils/TextHelper.js';
 import { useCopyToClipboard } from '../../../utils/useCopyToClipboard.js';
@@ -17,7 +16,6 @@ function shared(values) {
  */
 export function useFileMenu() {
   const { repository, status, run, openDialog, isBusy } = useRepositoryContext();
-  const confirmDanger = useConfirmDanger();
   const copy = useCopyToClipboard();
   const blocked = StatusHelper.isBlocked(status, isBusy);
 
@@ -27,7 +25,13 @@ export function useFileMenu() {
   const copyItems = (files) => {
     const paths = files.map((file) => file.path);
     const plural = files.length > 1;
+    const names = paths.map(PathHelper.nameOf);
     return [
+      {
+        key: 'copy-name',
+        label: plural ? 'Copy file names' : 'Copy file name',
+        onClick: () => copy(names.join('\n'), plural ? 'file names' : names[0]),
+      },
       {
         key: 'copy-path',
         label: plural ? 'Copy paths' : 'Copy path',
@@ -49,17 +53,6 @@ export function useFileMenu() {
         : []),
     ];
   };
-
-  const confirmDiscard = (files) =>
-    confirmDanger({
-      title: `Discard changes to ${describe(files)}?`,
-      content:
-        files.length === 1
-          ? `${files[0].path} goes back to its last commit. This cannot be undone.`
-          : 'These files go back to their last commit, and new ones are deleted. This cannot be undone.',
-      okText: 'Discard',
-      onOk: () => run('discard', { paths: files.map((file) => file.path) }),
-    });
 
   const ignoreItem = (files) => {
     const paths = files.map((file) => file.path);
@@ -98,12 +91,13 @@ export function useFileMenu() {
         disabled: isBusy,
         onClick: () => run('stage', { paths }),
       },
+      // No need to ask first: the toast it leaves, and Ctrl+Z, bring the changes back.
       {
         key: 'discard',
-        label: 'Discard changes…',
+        label: files.length === 1 ? 'Discard changes' : `Discard changes to ${describe(files)}`,
         danger: true,
         disabled: isBusy,
-        onClick: () => confirmDiscard(files),
+        onClick: () => run('discard', { paths }),
       },
       ignoreItem(files),
       // Stashes are kept to each repository on its own, so a mono repo has none.

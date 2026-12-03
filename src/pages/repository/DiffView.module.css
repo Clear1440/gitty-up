@@ -221,3 +221,14 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
 }
+
+/*
+ * Where a line's right-click menu opens: a point at the pointer. It needs some size, as
+ * menus are only placed against what can be seen.
+ */
+.menuAnchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}

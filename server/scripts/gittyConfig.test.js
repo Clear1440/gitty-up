@@ -158,7 +158,7 @@ describe('loadGittyConfig', () => {
     ]);
     expect(scripts[0].commands).toEqual(['git fetch', 'git log -1']);
     expect(errors).toHaveLength(3);
-    expect(errors[0]).toMatch(/"shell" must be one of bash, sh, powershell, pwsh, cmd/);
+    expect(errors[0]).toMatch(/"shell" must be one of bash, sh, zsh, powershell, pwsh, cmd/);
     expect(errors[1]).toMatch(/only applies to a "command"/);
     expect(errors[2]).toMatch(/only strings/);
   });

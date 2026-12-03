@@ -24,6 +24,8 @@ export const queryKeys = {
   commits: (id, ref) => [ROOT, 'detail', id, 'commits', ref ?? 'all-branches'],
   commit: (id, hash) => [ROOT, 'detail', id, 'commit', hash],
   commitDiff: (id, hash, file) => [ROOT, 'detail', id, 'commit', hash, 'diff', file],
+  /** Inside `repository`, so a push rereads whether the commit is on the remote yet. */
+  commitLink: (id, hash) => [ROOT, 'detail', id, 'commit', hash, 'link'],
   tags: (id) => [ROOT, 'detail', id, 'tags'],
   stashes: (id) => [ROOT, 'detail', id, 'stashes'],
   /** Inside `repository`, so any git action rereads it: a reset or amend adds to it. */

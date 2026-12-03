@@ -7,7 +7,7 @@ import {
   MinusOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
-import { Button, Empty, Popconfirm } from 'antd';
+import { Button, Empty } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Tooltip } from '../../../components/Tooltip.jsx';
@@ -159,15 +159,13 @@ function WorkingTreeFiles({ selected, onSelect }) {
         }
         renderActions={(file) => (
           <>
-            <Popconfirm
-              title="Discard these changes?"
-              description={`${file.path} goes back to its last commit. This cannot be undone.`}
-              okText="Discard"
-              okButtonProps={{ danger: true }}
-              onConfirm={() => run('discard', { paths: [file.path] })}
-            >
-              <IconAction label="Discard" icon={<DeleteOutlined />} disabled={isBusy} />
-            </Popconfirm>
+            {/* No need to ask first: the toast it leaves, and Ctrl+Z, bring the changes back. */}
+            <IconAction
+              label="Discard changes"
+              icon={<DeleteOutlined />}
+              disabled={isBusy}
+              onClick={() => run('discard', { paths: [file.path] })}
+            />
             <IconAction
               label="Stage"
               icon={<PlusOutlined />}

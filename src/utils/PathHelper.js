@@ -10,6 +10,11 @@ export class PathHelper {
     return dot > 0 ? name.slice(dot) : null;
   }
 
+  /** A repository path's last part, the file's own name, such as "app.js" in "src/app.js". */
+  static nameOf(filePath) {
+    return filePath.slice(filePath.lastIndexOf('/') + 1);
+  }
+
   /** The folder a repository path is in, or null for a file at the top. */
   static folderOf(filePath) {
     const slash = filePath.lastIndexOf('/');

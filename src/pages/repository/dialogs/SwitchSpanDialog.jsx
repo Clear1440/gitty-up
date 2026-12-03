@@ -4,6 +4,7 @@ import { Outcome } from '../../../components/Field.jsx';
 import { useSpanPlan } from '../../../queries/git.js';
 import { TextHelper } from '../../../utils/TextHelper.js';
 import { useRepositoryContext } from '../RepositoryContext.js';
+import { switchSpanInput } from '../spanPlan.js';
 import { MergeDirection } from './MergePlan.jsx';
 import planStyles from './MergePlan.module.css';
 import styles from './SwitchSpanDialog.module.css';
@@ -54,13 +55,6 @@ export function SwitchSpanDialog({ branch, onClose }) {
   const { data: plan, isPending, error } = useSpanPlan(repository.id, branch);
 
   const blocked = plan?.repositories.filter(({ problem }) => problem) ?? [];
-  const otherBranches = [
-    ...new Set(
-      (plan?.repositories ?? [])
-        .filter(({ missing, to }) => !missing && to && to !== branch)
-        .map(({ to }) => to),
-    ),
-  ];
 
   return (
     <ActionDialog
@@ -68,7 +62,7 @@ export function SwitchSpanDialog({ branch, onClose }) {
       okText={`Switch to ${branch}`}
       canSubmit={Boolean(plan?.canSwitch)}
       wide
-      onSubmit={() => run('switchSpan', { branch, onBranch: plan.onBranch, otherBranches })}
+      onSubmit={() => run('switchSpan', switchSpanInput(plan, branch))}
       onClose={onClose}
     >
       <Flex vertical gap={12} align="flex-start">

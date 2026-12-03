@@ -1,21 +1,37 @@
 import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
+  BranchesOutlined,
+  CheckCircleOutlined,
   CheckOutlined,
+  CloseOutlined,
+  DoubleLeftOutlined,
+  DoubleRightOutlined,
+  DownOutlined,
+  MergeOutlined,
   RedoOutlined,
+  RollbackOutlined,
   UndoOutlined,
-  VerticalAlignBottomOutlined,
+  UpOutlined,
 } from '@ant-design/icons';
-import { Button, Space } from 'antd';
+import { Button, Divider, Space } from 'antd';
 import clsx from 'clsx';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Tooltip } from '../../../components/Tooltip.jsx';
 import { KeyboardHelper } from '../../../utils/KeyboardHelper.js';
 import { TextHelper } from '../../../utils/TextHelper.js';
-import { detectEol, initialLines, joinLines, merge3, splitLines } from './merge3.js';
+import {
+  acceptAllConflicts,
+  applyAction,
+  canPlaceBelow,
+  describeResolution,
+  differsFromMerged,
+  isChunkDirty,
+  isMergeable,
+  startingState,
+} from './conflictState.js';
+import { detectEol, joinLines, merge3, splitLines } from './merge3.js';
 import styles from './ConflictPage.module.css';
-
-const otherSide = (side) => (side === 'ours' ? 'theirs' : 'ours');
 
 /** Where every chunk starts in each side's file, for line numbers. */
 function lineStarts(chunks, side) {
@@ -51,31 +67,62 @@ function prepare(conflict) {
   };
 }
 
-/** Each chunk of the working file: its lines, null while a conflict is open, and how it got them. */
-const startingState = (chunk) => ({ lines: initialLines(chunk), picks: [], edited: false });
-
 /**
- * A chunk's state after the user acts on it. `take` uses one side's lines in place of
- * what is there, and `addBelow` adds a side's lines under them: both get the side as
- * `value`. `edit` gets the typed text, and `reset` puts the chunk back as it started.
+ * Directional icon showing existing lines on top and a curved arrow placing this side's
+ * lines underneath them in the middle working file.
  */
-function applyAction(type, chunk, state, value) {
-  switch (type) {
-    case 'take':
-      return { lines: chunk[value], picks: [value], edited: false };
-    case 'addBelow':
-      return {
-        lines: [...(state.lines ?? []), ...chunk[value]],
-        picks: [...state.picks, value],
-        edited: state.edited,
-      };
-    case 'edit':
-      return { ...state, lines: value === '' ? [] : value.split('\n'), edited: true };
-    case 'reset':
-      return startingState(chunk);
-    default:
-      return state;
-  }
+function PlaceBelowIcon({ side }) {
+  const fromLeft = side === 'ours';
+  return (
+    <span role="img" aria-hidden="true" className="anticon">
+      <svg viewBox="0 0 16 16" width="1em" height="1em" fill="none">
+        <rect
+          x={fromLeft ? 4 : 2}
+          y="2"
+          width="10"
+          height="3.2"
+          rx="1"
+          fill="currentColor"
+          opacity="0.38"
+        />
+        {fromLeft ? (
+          <>
+            <path
+              d="M3 4.5v4.8A2.2 2.2 0 0 0 5.2 11.5H13"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M10.5 8.8 13.2 11.5 10.5 14.2"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        ) : (
+          <>
+            <path
+              d="M13 4.5v4.8a2.2 2.2 0 0 1-2.2 2.2H3"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M5.5 8.8 2.8 11.5 5.5 14.2"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        )}
+      </svg>
+    </span>
+  );
 }
 
 const Lines = memo(function Lines({ lines, start }) {
@@ -94,6 +141,7 @@ function GrowingTextarea({ value, onChange, ...props }) {
 
   const fit = useCallback(() => {
     const textarea = ref.current;
+    if (!textarea) return;
     textarea.style.height = '0px';
     textarea.style.height = `${textarea.scrollHeight}px`;
   }, []);
@@ -103,6 +151,7 @@ function GrowingTextarea({ value, onChange, ...props }) {
   // Lines wrap, so a change of width or font changes the height too.
   useEffect(() => {
     const textarea = ref.current;
+    if (!textarea) return;
     document.fonts?.ready.then(fit);
     let width = textarea.clientWidth;
     const observer = new ResizeObserver(() => {
@@ -128,13 +177,131 @@ function GrowingTextarea({ value, onChange, ...props }) {
   );
 }
 
-function SideCell({ index, chunk, side, start, state, label, act }) {
+function SideBadge({ pickOrder, bothPicked, dismissed }) {
+  if (bothPicked && pickOrder >= 0) {
+    return (
+      <span className={clsx(styles.sideBadge, styles.orderBadge)}>
+        {pickOrder === 0 ? '1st · top' : '2nd · below'}
+      </span>
+    );
+  }
+  if (dismissed) {
+    return <span className={clsx(styles.sideBadge, styles.ignoredBadge)}>Ignored</span>;
+  }
+  return null;
+}
+
+function SideCell({ index, chunk, side, start, state, label, act, hoverIntent, onHoverIntent }) {
   const lines = chunk[side];
   const isConflict = chunk.kind === 'conflict';
   const changed = chunk.kind === side || chunk.kind === 'both';
   const picked = state.picks.includes(side);
-  const canAddBelow = state.picks.includes(otherSide(side)) && !picked;
+  const dismissed = state.dismissed.includes(side);
+  const pickOrder = state.picks.indexOf(side);
+  const canBelow = canPlaceBelow(chunk, state, side);
+  const isSolePick = picked && state.picks.length === 1 && !state.edited;
+  const hasWorkingLines = Boolean(state.lines && state.lines.length > 0);
   const arrow = side === 'ours' ? <ArrowRightOutlined /> : <ArrowLeftOutlined />;
+
+  const isHoveredBelow = hoverIntent?.side === side && hoverIntent.action === 'addBelow' && canBelow;
+  const isHoveredDismiss = hoverIntent?.side === side && hoverIntent.action === 'dismiss' && !dismissed;
+
+  const useLabel = isSolePick
+    ? `Using ${label}'s lines`
+    : picked
+      ? `Use only ${label}'s lines (replace both)`
+      : hasWorkingLines
+        ? `Replace working file with ${label}'s lines`
+        : `Use ${label}'s lines`;
+
+  const placeBelowLabel =
+    pickOrder === 1
+      ? `${label}'s lines are placed below`
+      : picked
+        ? `${label}'s lines are already in the working file`
+        : lines.length === 0
+          ? `${label} has no lines to place below`
+          : canBelow
+            ? `Place ${label}'s lines below current working file`
+            : `Place below (use the other side or type in the working file first)`;
+
+  const dismissLabel = dismissed
+    ? `Ignored — click to re-highlight ${label}'s changes`
+    : `Don't use ${label}'s changes (unhighlight)`;
+
+  const clearHover = () => onHoverIntent(null);
+
+  const useButton = (
+    <Tooltip title={useLabel}>
+      <Button
+        size="small"
+        type={picked ? 'primary' : 'default'}
+        className={clsx(styles.iconAction, picked && styles.pickedAction)}
+        icon={picked ? <CheckOutlined /> : arrow}
+        aria-label={useLabel}
+        aria-pressed={picked}
+        onMouseEnter={() => !isSolePick && onHoverIntent({ side, action: 'take' })}
+        onMouseLeave={clearHover}
+        onFocus={() => !isSolePick && onHoverIntent({ side, action: 'take' })}
+        onBlur={clearHover}
+        onClick={() => {
+          clearHover();
+          act('take', index, side);
+        }}
+      />
+    </Tooltip>
+  );
+
+  const placeBelowButton = (
+    <Tooltip title={placeBelowLabel}>
+      <Button
+        size="small"
+        type={pickOrder === 1 ? 'primary' : 'default'}
+        className={clsx(
+          styles.iconAction,
+          canBelow && styles.readyPlaceBelow,
+          pickOrder === 1 && styles.placedBelowAction,
+        )}
+        icon={<PlaceBelowIcon side={side} />}
+        aria-label={placeBelowLabel}
+        aria-pressed={pickOrder === 1}
+        disabled={!canBelow}
+        onMouseEnter={() => canBelow && onHoverIntent({ side, action: 'addBelow' })}
+        onMouseLeave={clearHover}
+        onFocus={() => canBelow && onHoverIntent({ side, action: 'addBelow' })}
+        onBlur={clearHover}
+        onClick={() => {
+          clearHover();
+          act('addBelow', index, side);
+        }}
+      />
+    </Tooltip>
+  );
+
+  const dismissButton = (
+    <Tooltip title={dismissLabel}>
+      <Button
+        size="small"
+        type="text"
+        className={clsx(styles.iconAction, styles.dismissAction, dismissed && styles.dismissedAction)}
+        icon={<CloseOutlined />}
+        aria-label={dismissLabel}
+        aria-pressed={dismissed}
+        onMouseEnter={() => !dismissed && onHoverIntent({ side, action: 'dismiss' })}
+        onMouseLeave={clearHover}
+        onFocus={() => !dismissed && onHoverIntent({ side, action: 'dismiss' })}
+        onBlur={clearHover}
+        onClick={() => {
+          clearHover();
+          act('dismiss', index, side);
+        }}
+      />
+    </Tooltip>
+  );
+
+  const badge = (
+    <SideBadge pickOrder={pickOrder} bothPicked={state.picks.length === 2} dismissed={dismissed} />
+  );
 
   return (
     <div
@@ -142,67 +309,70 @@ function SideCell({ index, chunk, side, start, state, label, act }) {
         styles.cell,
         styles.side,
         side === 'ours' ? styles.left : styles.right,
-        isConflict && styles.conflictSide,
+        isConflict && !dismissed && styles.conflictSide,
+        isConflict && dismissed && styles.dismissedSide,
         changed && styles.changedSide,
         picked && styles.pickedSide,
+        isHoveredBelow && styles.placeBelowSource,
+        isHoveredDismiss && styles.dismissPreview,
       )}
     >
       {isConflict && (
         <div className={styles.chunkBar}>
-          <Tooltip title={`Put ${label}'s lines in the working file, in place of what is there`}>
-            <Button
-              size="small"
-              type={picked ? 'primary' : 'default'}
-              icon={picked ? <CheckOutlined /> : arrow}
-              iconPlacement={side === 'ours' ? 'end' : 'start'}
-              onClick={() => act('take', index, side)}
-            >
-              {picked ? 'Used' : 'Use this'}
-            </Button>
-          </Tooltip>
-          <Tooltip
-            title={
-              picked
-                ? `${label}'s lines are already in the working file`
-                : canAddBelow
-                  ? `Add ${label}'s lines under the ones already taken`
-                  : `Use the other side first, then add ${label}'s lines under them`
-            }
-          >
-            <Button
-              size="small"
-              icon={<VerticalAlignBottomOutlined />}
-              disabled={!canAddBelow}
-              onClick={() => act('addBelow', index, side)}
-            >
-              Add below
-            </Button>
-          </Tooltip>
+          {side === 'ours' ? (
+            <>
+              {badge}
+              <div className={styles.chunkActions}>
+                {dismissButton}
+                {placeBelowButton}
+                {useButton}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.chunkActions}>
+                {useButton}
+                {placeBelowButton}
+                {dismissButton}
+              </div>
+              {badge}
+            </>
+          )}
         </div>
       )}
-      <Lines lines={lines} start={start} />
-      {lines.length === 0 && chunk.kind !== 'stable' && (
-        <div className={styles.noLines}>No lines here</div>
-      )}
+      <div className={styles.lines}>
+        <Lines lines={lines} start={start} />
+        {lines.length === 0 && chunk.kind !== 'stable' && (
+          <div className={styles.noLines}>No lines here</div>
+        )}
+      </div>
     </div>
   );
 }
 
-function describeResolution({ picks, edited }) {
-  if (edited) return 'Edited by hand';
-  if (picks.length === 2) return `Both sides, ${picks[0] === 'ours' ? 'left' : 'right'} first`;
-  return picks[0] === 'ours' ? 'Using the left side' : 'Using the right side';
-}
-
-function MiddleCell({ index, chunk, state, act }) {
+function MiddleCell({ index, chunk, state, labels, conflictNumber, act, hoverIntent }) {
   const isConflict = chunk.kind === 'conflict';
   const open = state.lines === null;
+  const isEmptyResolved = isConflict && !open && state.lines.length === 0;
   const autoMerged = chunk.kind !== 'stable' && !isConflict;
+  const dirty = isConflict && isChunkDirty(state);
+
+  const showPlaceBelowCue =
+    isConflict &&
+    hoverIntent?.action === 'addBelow' &&
+    canPlaceBelow(chunk, state, hoverIntent.side);
+
+  const showReplaceCue =
+    isConflict &&
+    hoverIntent?.action === 'take' &&
+    !open &&
+    !(state.picks.length === 1 && state.picks[0] === hoverIntent.side && !state.edited);
 
   // A side's taller chunk leaves space under the text, and a click there edits it too.
   const focusEnd = (event) => {
     if (event.target !== event.currentTarget) return;
     const textarea = event.currentTarget.querySelector('textarea');
+    if (!textarea) return;
     event.preventDefault();
     textarea.focus();
     textarea.setSelectionRange(textarea.value.length, textarea.value.length);
@@ -218,33 +388,69 @@ function MiddleCell({ index, chunk, state, act }) {
         styles.middle,
         isConflict && (open ? styles.openConflict : styles.resolvedConflict),
         autoMerged && styles.autoMerged,
+        showPlaceBelowCue && styles.placeBelowTarget,
+        showReplaceCue && styles.replaceTarget,
       )}
     >
       {isConflict && (
         <div className={styles.chunkBar}>
-          <span className={styles.chunkStatus}>
-            {open ? 'Conflict: use a side, or type the result here' : describeResolution(state)}
+          <span className={styles.conflictTag}>#{conflictNumber}</span>
+          <span className={styles.chunkStatus} title={describeResolution(state, labels)}>
+            {describeResolution(state, labels)}
           </span>
-          {!open && (
-            <Button size="small" type="text" onClick={() => act('reset', index)}>
-              Reset
-            </Button>
+          {dirty && (
+            <Tooltip title="Reset this conflict">
+              <Button
+                size="small"
+                type="text"
+                className={styles.iconAction}
+                icon={<RollbackOutlined />}
+                aria-label="Reset this conflict"
+                onClick={() => act('reset', index)}
+              />
+            </Tooltip>
           )}
         </div>
       )}
       <GrowingTextarea
-        className={styles.editor}
+        className={clsx(styles.editor, isEmptyResolved && styles.emptyEditor)}
         aria-label={`Working file, part ${index + 1}`}
-        placeholder={open ? 'Unresolved' : undefined}
+        placeholder={
+          open
+            ? 'Unresolved — pick a side or type here'
+            : isEmptyResolved
+              ? 'Empty (no lines)'
+              : undefined
+        }
         value={state.lines?.join('\n') ?? ''}
         onChange={(text) => act('edit', index, text)}
       />
+      {showPlaceBelowCue && (
+        <div className={styles.placeBelowCue} aria-hidden="true">
+          <span className={styles.placeBelowLine} />
+          <span className={styles.placeBelowPill}>
+            <PlaceBelowIcon side={hoverIntent.side} />
+            <span>Place {labels[hoverIntent.side]} below</span>
+          </span>
+          <span className={styles.placeBelowLine} />
+        </div>
+      )}
     </div>
   );
 }
 
 /** One chunk across the three panes. Rows share a grid, so each side stays level. */
-const ChunkRow = memo(function ChunkRow({ index, chunk, starts, state, labels, act }) {
+const ChunkRow = memo(function ChunkRow({
+  index,
+  chunk,
+  starts,
+  state,
+  labels,
+  conflictNumber,
+  act,
+}) {
+  const [hoverIntent, setHoverIntent] = useState(null);
+
   return (
     <>
       <SideCell
@@ -255,8 +461,18 @@ const ChunkRow = memo(function ChunkRow({ index, chunk, starts, state, labels, a
         state={state}
         label={labels.ours}
         act={act}
+        hoverIntent={hoverIntent}
+        onHoverIntent={setHoverIntent}
       />
-      <MiddleCell index={index} chunk={chunk} state={state} act={act} />
+      <MiddleCell
+        index={index}
+        chunk={chunk}
+        state={state}
+        labels={labels}
+        conflictNumber={conflictNumber}
+        act={act}
+        hoverIntent={hoverIntent}
+      />
       <SideCell
         index={index}
         chunk={chunk}
@@ -265,22 +481,12 @@ const ChunkRow = memo(function ChunkRow({ index, chunk, starts, state, labels, a
         state={state}
         label={labels.theirs}
         act={act}
+        hoverIntent={hoverIntent}
+        onHoverIntent={setHoverIntent}
       />
     </>
   );
 });
-
-const ACCEPT_ALL = {
-  left: ['ours'],
-  right: ['theirs'],
-};
-
-/** Whether a chunk is a change one or both sides made that git could merge on its own. */
-const isMergeable = (chunk) => chunk.kind !== 'stable' && chunk.kind !== 'conflict';
-
-/** Whether a mergeable chunk no longer holds what git merged, as after an edit. */
-const differsFromMerged = (chunk, state) =>
-  state.edited || state.lines !== initialLines(chunk) || state.picks.length > 0;
 
 const OPEN_DIALOG = '.ant-modal';
 
@@ -363,10 +569,11 @@ export function ConflictEditor({ conflict, isBusy, onSave, onCancel }) {
   const act = useCallback(
     (type, index, value) => {
       update(
-        (current) =>
-          current.map((state, position) =>
-            position === index ? applyAction(type, chunks[index], state, value) : state,
-          ),
+        (current) => {
+          const nextState = applyAction(type, chunks[index], current[index], value);
+          if (nextState === current[index]) return current;
+          return current.map((state, position) => (position === index ? nextState : state));
+        },
         // A run of typing in one chunk undoes as one change, not a letter at a time.
         type === 'edit' ? `edit:${index}` : null,
       );
@@ -374,26 +581,23 @@ export function ConflictEditor({ conflict, isBusy, onSave, onCancel }) {
     [chunks, update],
   );
 
-  const acceptAll = (which) => {
-    const sides = ACCEPT_ALL[which];
-    update((current) =>
-      current.map((state, index) => {
-        const chunk = chunks[index];
-        if (chunk.kind !== 'conflict') return state;
-        return { lines: sides.flatMap((side) => chunk[side]), picks: sides, edited: false };
-      }),
-    );
+  const acceptAll = (side) => {
+    update((current) => acceptAllConflicts(chunks, current, side));
   };
 
   /** Puts back every change git merged from either side, leaving the conflicts as they are. */
   const acceptMergeable = () => {
-    update((current) =>
-      current.map((state, index) =>
-        isMergeable(chunks[index]) && differsFromMerged(chunks[index], state)
-          ? startingState(chunks[index])
-          : state,
-      ),
-    );
+    update((current) => {
+      let changed = false;
+      const next = current.map((state, index) => {
+        if (isMergeable(chunks[index]) && differsFromMerged(chunks[index], state)) {
+          changed = true;
+          return startingState(chunks[index]);
+        }
+        return state;
+      });
+      return changed ? next : current;
+    });
   };
 
   // Undo here is for the working file, not the latest commit as elsewhere in the app.
@@ -411,10 +615,22 @@ export function ConflictEditor({ conflict, isBusy, onSave, onCancel }) {
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [undo, redo]);
 
-  const conflictIndexes = chunks.flatMap((chunk, index) => (chunk.kind === 'conflict' ? index : []));
-  const openIndexes = conflictIndexes.filter((index) => states[index].lines === null);
+  const { conflictIndexes, conflictNumbers } = useMemo(() => {
+    const indexes = [];
+    const numbers = new Map();
+    chunks.forEach((chunk, index) => {
+      if (chunk.kind === 'conflict') {
+        indexes.push(index);
+        numbers.set(index, indexes.length);
+      }
+    });
+    return { conflictIndexes: indexes, conflictNumbers: numbers };
+  }, [chunks]);
 
-  /** Scrolls a chunk to the middle of the view, and remembers it for "next conflict". */
+  const openIndexes = conflictIndexes.filter((index) => states[index].lines === null);
+  const navTargets = openIndexes.length > 0 ? openIndexes : conflictIndexes;
+
+  /** Scrolls a chunk to the middle of the view, and remembers it for conflict navigation. */
   const scrollToChunk = useCallback((index, behavior) => {
     lastJump.current = index;
     scrollerRef.current
@@ -422,9 +638,13 @@ export function ConflictEditor({ conflict, isBusy, onSave, onCancel }) {
       ?.scrollIntoView({ block: 'center', behavior });
   }, []);
 
-  const jumpToNextOpen = () => {
-    const next = openIndexes.find((index) => index > lastJump.current) ?? openIndexes[0];
-    if (next !== undefined) scrollToChunk(next, 'smooth');
+  const jumpConflict = (direction) => {
+    if (navTargets.length === 0) return;
+    const target =
+      direction > 0
+        ? (navTargets.find((index) => index > lastJump.current) ?? navTargets[0])
+        : ([...navTargets].reverse().find((index) => index < lastJump.current) ?? navTargets.at(-1));
+    if (target !== undefined) scrollToChunk(target, 'smooth');
   };
 
   // Start at the first conflict rather than the top of a long file.
@@ -444,43 +664,101 @@ export function ConflictEditor({ conflict, isBusy, onSave, onCancel }) {
     (chunk, index) => isMergeable(chunk) && differsFromMerged(chunk, states[index]),
   );
 
+  const acceptLeftLabel = `Accept all conflicts from ${conflict.labels.ours} (left)`;
+  const acceptBothLabel =
+    "Restore all non-conflicting changes from both sides (conflicts stay as they are)";
+  const acceptRightLabel = `Accept all conflicts from ${conflict.labels.theirs} (right)`;
+
   return (
     <div className={styles.editorPage}>
       <div className={styles.toolbar}>
-        <Space wrap size="small">
-          <Button size="small" disabled={!hasConflicts} onClick={() => acceptAll('left')}>
-            Accept all from left
-          </Button>
-          <Tooltip title="Take every change from both sides that doesn't conflict. Conflicts stay as they are.">
-            <Button size="small" disabled={!hasMergeableChanges} onClick={acceptMergeable}>
-              Accept all from both
-            </Button>
-          </Tooltip>
-          <Button size="small" disabled={!hasConflicts} onClick={() => acceptAll('right')}>
-            Accept all from right
-          </Button>
+        <Space size="small" className={styles.toolbarGroup}>
+          <Space.Compact size="small">
+            <Tooltip title={acceptLeftLabel}>
+              <Button
+                size="small"
+                icon={<DoubleRightOutlined />}
+                aria-label={acceptLeftLabel}
+                disabled={!hasConflicts}
+                onClick={() => acceptAll('ours')}
+              />
+            </Tooltip>
+            <Tooltip title={acceptBothLabel}>
+              <Button
+                size="small"
+                icon={<MergeOutlined />}
+                aria-label={acceptBothLabel}
+                disabled={!hasMergeableChanges}
+                onClick={acceptMergeable}
+              />
+            </Tooltip>
+            <Tooltip title={acceptRightLabel}>
+              <Button
+                size="small"
+                icon={<DoubleLeftOutlined />}
+                aria-label={acceptRightLabel}
+                disabled={!hasConflicts}
+                onClick={() => acceptAll('theirs')}
+              />
+            </Tooltip>
+          </Space.Compact>
         </Space>
         <div className={styles.summary}>
           <span className={styles.filePath} title={conflict.path}>
             {conflict.path}
           </span>
           {hasConflicts ? (
-            <Button
-              size="small"
-              type="link"
-              className={clsx(openCount > 0 ? styles.openCount : styles.doneCount)}
-              disabled={openCount === 0}
-              onClick={jumpToNextOpen}
-            >
-              {openCount > 0
-                ? `${openCount} of ${TextHelper.countOf(conflictIndexes.length, 'conflict')} left`
-                : 'All conflicts resolved'}
-            </Button>
+            <div className={styles.conflictNav}>
+              <Tooltip
+                title={openCount > 0 ? 'Jump to next open conflict' : 'Jump to next conflict'}
+              >
+                <button
+                  type="button"
+                  className={clsx(
+                    styles.statusPill,
+                    openCount > 0 ? styles.openPill : styles.donePill,
+                  )}
+                  onClick={() => jumpConflict(1)}
+                >
+                  {openCount === 0 && <CheckCircleOutlined />}
+                  <span>
+                    {openCount > 0
+                      ? `${openCount} of ${TextHelper.countOf(conflictIndexes.length, 'conflict')} left`
+                      : 'All conflicts resolved'}
+                  </span>
+                </button>
+              </Tooltip>
+              {conflictIndexes.length > 1 && (
+                <Space.Compact size="small">
+                  <Tooltip title={openCount > 0 ? 'Previous open conflict' : 'Previous conflict'}>
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={<UpOutlined />}
+                      aria-label={openCount > 0 ? 'Previous open conflict' : 'Previous conflict'}
+                      onClick={() => jumpConflict(-1)}
+                    />
+                  </Tooltip>
+                  <Tooltip title={openCount > 0 ? 'Next open conflict' : 'Next conflict'}>
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={<DownOutlined />}
+                      aria-label={openCount > 0 ? 'Next open conflict' : 'Next conflict'}
+                      onClick={() => jumpConflict(1)}
+                    />
+                  </Tooltip>
+                </Space.Compact>
+              )}
+            </div>
           ) : (
-            <span className={styles.doneCount}>No conflicting lines. Check it, then save.</span>
+            <span className={clsx(styles.statusPill, styles.donePill)}>
+              <CheckCircleOutlined />
+              <span>No conflicting lines — ready to save</span>
+            </span>
           )}
         </div>
-        <Space size="small">
+        <Space size="small" className={styles.toolbarGroup}>
           <Tooltip title="Undo (Ctrl+Z)">
             <Button
               size="small"
@@ -501,18 +779,28 @@ export function ConflictEditor({ conflict, isBusy, onSave, onCancel }) {
               onClick={redo}
             />
           </Tooltip>
-          <Button size="small" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Tooltip title={openCount > 0 ? 'Resolve every conflict first' : undefined}>
+          <Divider orientation="vertical" className={styles.toolbarDivider} />
+          <Tooltip title="Discard changes and go back">
+            <Button size="small" onClick={onCancel}>
+              Cancel
+            </Button>
+          </Tooltip>
+          <Tooltip
+            title={
+              openCount > 0
+                ? 'Resolve every conflict first'
+                : 'Save merged file and mark conflict resolved'
+            }
+          >
             <Button
               size="small"
               type="primary"
+              icon={<CheckOutlined />}
               disabled={openCount > 0 || isBusy}
               loading={isBusy}
               onClick={save}
             >
-              Save and mark resolved
+              Save &amp; resolve
             </Button>
           </Tooltip>
         </Space>
@@ -521,15 +809,22 @@ export function ConflictEditor({ conflict, isBusy, onSave, onCancel }) {
         <div className={styles.grid}>
           <div className={clsx(styles.heading, styles.left)}>
             <span className={styles.headingLabel}>Branch merging to</span>
-            <span className={styles.branch}>{conflict.labels.ours}</span>
+            <span className={styles.branch} title={conflict.labels.ours}>
+              <BranchesOutlined className={styles.branchIcon} />
+              {conflict.labels.ours}
+            </span>
             {conflict.ours === null && <span className={styles.deleted}>deleted</span>}
           </div>
-          <div className={styles.heading}>
+          <div className={clsx(styles.heading, styles.headingMiddle)}>
             <span className={styles.headingLabel}>Working file</span>
+            <span className={styles.headingHint}>editable result</span>
           </div>
           <div className={clsx(styles.heading, styles.right)}>
             <span className={styles.headingLabel}>Branch merging from</span>
-            <span className={styles.branch}>{conflict.labels.theirs}</span>
+            <span className={styles.branch} title={conflict.labels.theirs}>
+              <BranchesOutlined className={styles.branchIcon} />
+              {conflict.labels.theirs}
+            </span>
             {conflict.theirs === null && <span className={styles.deleted}>deleted</span>}
           </div>
           {chunks.map((chunk, index) => (
@@ -540,6 +835,7 @@ export function ConflictEditor({ conflict, isBusy, onSave, onCancel }) {
               starts={starts}
               state={states[index]}
               labels={conflict.labels}
+              conflictNumber={conflictNumbers.get(index)}
               act={act}
             />
           ))}

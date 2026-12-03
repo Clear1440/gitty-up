@@ -46,6 +46,8 @@ async function interpreterFor(scriptPath) {
       ];
     case '.sh':
       return [await findBash(), [scriptPath]];
+    case '.zsh':
+      return ['zsh', [scriptPath]];
     case '.py':
       return [isWindows ? 'python' : 'python3', [scriptPath]];
     case '.cmd':
@@ -82,20 +84,45 @@ const quotePosix = (arg) => `'${arg.replaceAll("'", "'\\''")}'`;
 const quotePowerShell = (arg) => `'${arg.replaceAll("'", "''")}'`;
 const quoteCmd = (arg) => `"${arg.replaceAll('"', '""')}"`;
 
+/** Writes `text` to a file in a temporary folder of its own, which `cleanup` removes. */
+async function writeTempScript(name, text) {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'gitty-script-'));
+  const file = path.join(folder, name);
+  await fs.writeFile(file, text, 'utf8');
+  return { file, cleanup: () => fs.rm(folder, { recursive: true, force: true }) };
+}
+
 /**
  * PowerShell lines go in a temporary .ps1 file: given them on its command line instead,
  * it reports errors as XML rather than text whenever its output is captured.
  */
-async function writePowerShellFile(lines) {
-  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'gitty-script-'));
-  const file = path.join(folder, 'script.ps1');
+function writePowerShellFile(lines) {
   const text = lines
     .map((line) => `${line}\nif (-not $?) { exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }) }`)
     .join('\n');
   // Windows PowerShell reads a file without a byte order mark in the ANSI code page.
   const byteOrderMark = String.fromCharCode(0xfeff);
-  await fs.writeFile(file, [byteOrderMark, text, '\n'].join(''), 'utf8');
-  return { file, cleanup: () => fs.rm(folder, { recursive: true, force: true }) };
+  return writeTempScript('script.ps1', [byteOrderMark, text, '\n'].join(''));
+}
+
+/**
+ * Loads the user's .zshrc, from ZDOTDIR or the home folder, as a new terminal would. It
+ * comes before errexit, so a line in it that fails doesn't stop the script.
+ */
+const ZSHRC_LINES = [
+  '__gitty_zshrc="${ZDOTDIR:-$HOME}/.zshrc"',
+  '[[ -r "$__gitty_zshrc" ]] && source "$__gitty_zshrc"',
+  'unset __gitty_zshrc',
+];
+
+/**
+ * The text of a zsh script: the user's .zshrc, then `lines`, stopping at the first that
+ * fails. It goes in a file because zsh reads a file a command at a time, so aliases and
+ * functions from .zshrc work in the lines after it. Given `-c`, zsh would read the whole
+ * text before running any of it, and see none of them.
+ */
+export function zshScript(lines) {
+  return [...ZSHRC_LINES, 'setopt errexit', ...lines, ''].join('\n');
 }
 
 const QUOTES = { posix: quotePosix, powershell: quotePowerShell, cmd: quoteCmd };
@@ -147,6 +174,10 @@ async function commandLauncher({ commands, shell, args }, texts, after = () => [
       const program = shell === 'bash' || isWindows ? await findBash() : 'sh';
       const text = ['set -e', ...lines('posix')].join('\n');
       return { program, args: ['-c', text] };
+    }
+    case 'zsh': {
+      const { file, cleanup } = await writeTempScript('script.zsh', zshScript(lines('posix')));
+      return { program: 'zsh', args: [file], cleanup };
     }
     case 'powershell':
     case 'pwsh': {

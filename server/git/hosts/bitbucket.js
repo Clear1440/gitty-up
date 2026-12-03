@@ -69,6 +69,10 @@ export const bitbucket = {
   pullRequestUrl: ({ workspace, repo }, number) =>
     `${WEB_URL}/${encodeURIComponent(workspace)}/${encodeURIComponent(repo)}/pull-requests/${number}`,
 
+  /** The page of commit `hash`. */
+  commitUrl: ({ workspace, repo }, hash) =>
+    `${WEB_URL}/${encodeURIComponent(workspace)}/${encodeURIComponent(repo)}/commits/${hash}`,
+
   newPullRequestUrl({ workspace, repo }, { base, head }) {
     const query = new URLSearchParams({ source: head, dest: base });
     return `${WEB_URL}/${encodeURIComponent(workspace)}/${encodeURIComponent(repo)}/pull-requests/new?${query}`;

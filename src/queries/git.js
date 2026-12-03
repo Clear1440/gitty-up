@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-query';
 import { gitApi } from '../api';
 import { cancellable } from './cancellable.js';
-import { readPages } from './pages.js';
+import { readPages, splitIntoPages } from './pages.js';
 import { queryKeys } from './queryKeys.js';
 
 const COMMIT_PAGE_SIZE = 100;
@@ -67,6 +67,31 @@ export const commitsQuery = (repositoryId, ref) =>
   });
 
 /**
+ * Loads older history into the cached list until `isDone(commits)` says it has what it
+ * needs, history runs out, or `max` commits are loaded. Reads up to
+ * MAX_COMMITS_PER_REQUEST at a time, rather than a page per request as scrolling does.
+ * Resolves with every commit loaded and whether that is the whole history.
+ */
+export async function loadCommitsUntil(queryClient, repositoryId, ref, isDone, { max }) {
+  const { queryKey } = commitsQuery(repositoryId, ref);
+  // A page still loading would land on top of these, and drop them.
+  await queryClient.cancelQueries({ queryKey, exact: true });
+  const data = queryClient.getQueryData(queryKey);
+  let commits = data?.pages.flat() ?? [];
+  let isComplete = Boolean(data) && data.pages.at(-1).length < COMMIT_PAGE_SIZE;
+
+  while (!isDone(commits) && !isComplete && commits.length < max) {
+    // Whole pages, so each one still starts where scrolling would ask for it.
+    const limit = Math.min(MAX_COMMITS_PER_REQUEST, max - commits.length);
+    const batch = await gitApi.getCommits(repositoryId, { ref, limit, skip: commits.length });
+    commits = [...commits, ...batch];
+    isComplete = batch.length < limit;
+    queryClient.setQueryData(queryKey, splitIntoPages(commits, COMMIT_PAGE_SIZE));
+  }
+  return { commits, isComplete };
+}
+
+/**
  * Not polled. Changes made outside the app, in editors and terminals, show on switching
  * to the tab or coming back to the window (see useAutoFetch), and after any git action.
  */
@@ -97,6 +122,17 @@ export function useCommitDetails(repositoryId, hash) {
     queryKey: queryKeys.commit(repositoryId, hash),
     queryFn: cancellable(({ signal }) => gitApi.getCommitDetails(repositoryId, hash, { signal })),
   });
+}
+
+/** Where a commit can be seen on its remote's website: see gitApi.getCommitLink. */
+export const commitLinkQuery = (repositoryId, hash) =>
+  queryOptions({
+    queryKey: queryKeys.commitLink(repositoryId, hash),
+    queryFn: cancellable(({ signal }) => gitApi.getCommitLink(repositoryId, hash, { signal })),
+  });
+
+export function useCommitLink(repositoryId, hash) {
+  return useQuery(commitLinkQuery(repositoryId, hash));
 }
 
 export function useCommitDiff(repositoryId, hash, file, { fullFile, ignoreWhitespace = false }) {
@@ -241,12 +277,14 @@ export function useSpanningBranches(repositoryId, { enabled }) {
 }
 
 /** Where each repository would go to work on `branch` across a mono repo's group. */
+export const spanPlanQuery = (repositoryId, branch) => ({
+  queryKey: queryKeys.spanPlan(repositoryId, branch),
+  queryFn: cancellable(({ signal }) => gitApi.getSpanPlan(repositoryId, { branch }, { signal })),
+  // Read fresh each time, as staged changes anywhere decide whether it can go ahead.
+  staleTime: 0,
+  retry: false,
+});
+
 export function useSpanPlan(repositoryId, branch) {
-  return useQuery({
-    queryKey: queryKeys.spanPlan(repositoryId, branch),
-    queryFn: cancellable(({ signal }) => gitApi.getSpanPlan(repositoryId, { branch }, { signal })),
-    // Read fresh each time, as staged changes anywhere decide whether it can go ahead.
-    staleTime: 0,
-    retry: false,
-  });
+  return useQuery(spanPlanQuery(repositoryId, branch));
 }

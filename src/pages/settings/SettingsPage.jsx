@@ -49,6 +49,7 @@ import {
   DEFAULT_CUSTOM_COLORS,
   SCHEMES,
   SYSTEM_MODE,
+  isDarkAppearance,
   paletteOf,
 } from '../../styles/themes.js';
 import { useCopyToClipboard } from '../../utils/useCopyToClipboard.js';
@@ -64,6 +65,7 @@ import {
   repositoryEntry,
 } from './mcpScope.js';
 import styles from './SettingsPage.module.css';
+import { ThemePreview } from './ThemePreview.jsx';
 
 const MODE_OPTIONS = [
   { value: 'dark', label: 'Dark', icon: <MoonOutlined /> },
@@ -182,6 +184,15 @@ function Setting({ label, description, children, footer }) {
 function AppearanceSection() {
   const { notification } = App.useApp();
   const { appearance, resolvedMode, setAppearance } = useAppearance();
+  // The scheme hovered or arrowed to in the open list, shown in the preview until it closes.
+  const [hoveredScheme, setHoveredScheme] = useState(null);
+  const previewed = {
+    ...appearance,
+    scheme: hoveredScheme ?? appearance.scheme,
+    mode: resolvedMode,
+  };
+  const previewedLabel =
+    SCHEMES.find((scheme) => scheme.id === previewed.scheme)?.label ?? 'Custom';
 
   const change = async (changes, options) => {
     try {
@@ -196,12 +207,26 @@ function AppearanceSection() {
       <h2 id="appearance-heading" className={styles.sectionTitle}>
         Appearance
       </h2>
-      <Setting label="Color scheme" description="The colors used across the app.">
+      <Setting
+        label="Color scheme"
+        description="The colors used across the app. Hover a scheme in the list to preview it below."
+        footer={
+          <figure className={styles.preview}>
+            <ThemePreview palette={paletteOf(previewed)} isDark={isDarkAppearance(previewed)} />
+            <figcaption className={styles.previewCaption}>
+              {hoveredScheme && hoveredScheme !== appearance.scheme ? 'Previewing' : 'Showing'}{' '}
+              {previewedLabel}, {resolvedMode} mode
+            </figcaption>
+          </figure>
+        }
+      >
         <Select
           aria-label="Color scheme"
           className={styles.schemeSelect}
           value={appearance.scheme}
           onChange={(scheme) => change({ scheme })}
+          onActive={setHoveredScheme}
+          onOpenChange={(open) => !open && setHoveredScheme(null)}
           options={schemeOptions(appearance, resolvedMode)}
           popupMatchSelectWidth={false}
           // Tall enough for every scheme, so Custom at the end never needs a scroll.

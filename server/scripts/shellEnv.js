@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 
 /**
@@ -67,8 +68,21 @@ const quotePosix = (arg) => `'${arg.replaceAll("'", "'\\''")}'`;
  * print its environment. The printing is done by this very program run as plain node,
  * as `env` output can't tell a newline in a value from the next variable.
  */
+/**
+ * The user's login shell. An app started by the system may have no SHELL, and /bin/sh
+ * would skip the .zshrc or .bashrc this is read for, so the user's account is asked.
+ */
+export function loginShell(env = process.env) {
+  if (env.SHELL) return env.SHELL;
+  try {
+    return os.userInfo().shell || '/bin/sh';
+  } catch {
+    return '/bin/sh';
+  }
+}
+
 async function loadPosixShellEnv() {
-  const shell = process.env.SHELL || '/bin/sh';
+  const shell = loginShell();
   const printEnv = `process.stdout.write(${JSON.stringify(MARKER)} + JSON.stringify(process.env) + ${JSON.stringify(MARKER)})`;
   const command = `${quotePosix(process.execPath)} -e ${quotePosix(printEnv)}`;
   const stdout = await run(shell, ['-ilc', command], {

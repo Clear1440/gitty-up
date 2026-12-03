@@ -5,6 +5,7 @@ import {
   forgetShellEnv,
   joinPaths,
   loadShellEnv,
+  loginShell,
   parseMarkedEnv,
 } from './shellEnv.js';
 
@@ -38,6 +39,14 @@ describe('joinPaths', () => {
   it('keeps the first of each folder and drops empty entries', () => {
     const joined = joinPaths(['a', 'b', ''].join(path.delimiter), ['b', 'c'].join(path.delimiter));
     expect(joined).toBe(['a', 'b', 'c'].join(path.delimiter));
+  });
+});
+
+describe('loginShell', () => {
+  it('uses SHELL, and asks the account without one', () => {
+    expect(loginShell({ SHELL: '/bin/zsh' })).toBe('/bin/zsh');
+    expect(loginShell({})).toEqual(expect.any(String));
+    expect(loginShell({}).length).toBeGreaterThan(0);
   });
 });
 
