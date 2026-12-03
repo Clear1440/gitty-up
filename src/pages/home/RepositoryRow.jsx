@@ -33,6 +33,7 @@ import { GroupNameDialog } from './GroupNameDialog.jsx';
 import styles from './RepositoryRow.module.css';
 import { idsToDrag } from './selection.js';
 import { CloneRepositoryDialog, LocateRepositoryDialog } from './StubDialogs.jsx';
+import { useProfileChoiceMenu } from './useProfileChoiceMenu.jsx';
 import { DRAG_TYPE, useRepositoryList } from './useRepositoryList.js';
 import { useRepositorySelectionContext } from './useRepositorySelection.js';
 
@@ -191,8 +192,12 @@ export function RepositoryRow({ repository, groups, sectionId = UNGROUPED, color
   const selection = useRepositorySelectionContext();
   const { condensed, drag, setDrag } = useRepositoryList();
   const rowRef = useRef(null);
+  const [contextOpen, setContextOpen] = useState(false);
   const isStub = repository.path === null;
   const isSelected = selection.isSelected(repository.id);
+  // Right-clicking a row outside the selection acts on that row alone.
+  const contextIds = isSelected ? selection.selectedIds : [repository.id];
+  const profileMenu = useProfileChoiceMenu(contextIds, { enabled: contextOpen && !isStub });
   const canDrag = groups.length > 0;
   const isDragging =
     drag?.kind === 'repository' &&
@@ -231,6 +236,8 @@ export function RepositoryRow({ repository, groups, sectionId = UNGROUPED, color
       icon: <ExportOutlined />,
       onClick: selection.openSelected,
     },
+    profileMenu.item,
+    { type: 'divider' },
     { key: 'clear', label: 'Clear selection', icon: <CloseOutlined />, onClick: selection.clear },
   ];
 
@@ -355,7 +362,10 @@ export function RepositoryRow({ repository, groups, sectionId = UNGROUPED, color
       menu={{ items: contextItems }}
       trigger={['contextMenu']}
       // Right-clicking a row outside the selection picks just that row, as file managers do.
-      onOpenChange={(open) => open && !isSelected && selection.selectOnly(repository.id)}
+      onOpenChange={(open) => {
+        setContextOpen(open);
+        if (open && !isSelected) selection.selectOnly(repository.id);
+      }}
     >
       {row}
     </Dropdown>

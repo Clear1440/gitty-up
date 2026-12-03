@@ -7,9 +7,12 @@ import {
   listPullRequests,
   parseGitHubRemote,
 } from './pullRequests.js';
+import { readCliToken } from './hosts/cliToken.js';
 import { runGit } from './runGit.js';
 
 vi.mock('./runGit.js', () => ({ runGit: vi.fn() }));
+// The gh signed in on this machine must not count.
+vi.mock('./hosts/cliToken.js', () => ({ readCliToken: vi.fn() }));
 
 const REMOTE = 'https://github.com/acme/app.git';
 const GITLAB_REMOTE = 'git@gitlab.com:acme/tools/app.git';
@@ -124,6 +127,8 @@ describe('listPullRequests', () => {
     }
     runGit.mockReset();
     runGit.mockResolvedValue(storedCredential());
+    readCliToken.mockReset();
+    readCliToken.mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -254,6 +259,29 @@ describe('listPullRequests', () => {
       expect(args).toEqual(['credential', 'fill']);
       expect(options.input).toBe('protocol=https\nhost=github.com\n\n');
       expect(options.env).toEqual({ GCM_INTERACTIVE: 'never' });
+    });
+
+    it('falls back on the gh command line tool when git has nothing stored', async () => {
+      runGit.mockRejectedValue(new Error('no credentials'));
+      readCliToken.mockResolvedValue('from-gh');
+      const fetchMock = replyWith(graphAnswer([]));
+      vi.stubGlobal('fetch', fetchMock);
+
+      await listPullRequests('/repo', REMOTE);
+
+      expect(readCliToken).toHaveBeenCalledWith({
+        command: 'gh',
+        args: ['auth', 'token', '--hostname', 'github.com'],
+      });
+      expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer from-gh');
+    });
+
+    it('asks gh only when git has nothing stored', async () => {
+      vi.stubGlobal('fetch', replyWith(graphAnswer([])));
+
+      await listPullRequests('/repo', REMOTE);
+
+      expect(readCliToken).not.toHaveBeenCalled();
     });
 
     it('shows none when GitHub refuses or cannot be reached', async () => {
@@ -472,6 +500,8 @@ describe('createPullRequest', () => {
     }
     runGit.mockReset();
     runGit.mockRejectedValue(new Error('no credentials'));
+    readCliToken.mockReset();
+    readCliToken.mockResolvedValue(null);
   });
 
   afterEach(() => {

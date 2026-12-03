@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { gitApi } from '../api';
 import { cancellable } from './cancellable.js';
 import { queryKeys } from './queryKeys.js';
@@ -29,6 +29,43 @@ export function useSetRepositoryProfile(repositoryId) {
         predicate: (query) => isProfileQuery(query) && query.queryKey[2] !== repositoryId,
       });
     },
+  });
+}
+
+/**
+ * The profiles of several repositories at once, read only while `enabled`, such as while
+ * a menu offering to change them is open.
+ */
+export function useRepositoryProfiles(repositoryIds, { enabled = true } = {}) {
+  return useQueries({
+    queries: repositoryIds.map((repositoryId) => ({
+      queryKey: queryKeys.profile(repositoryId),
+      queryFn: cancellable(({ signal }) => gitApi.getProfile(repositoryId, { signal })),
+      enabled,
+    })),
+  });
+}
+
+/**
+ * Switches several repositories to one profile, or with null back to the global config.
+ * Each is tried, so one that fails doesn't stop the rest. Resolves with those that
+ * failed, as `{ repositoryId, error }`.
+ */
+export function useSetProfileOfMany() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ repositoryIds, profileId }) => {
+      const results = await Promise.allSettled(
+        repositoryIds.map((repositoryId) => gitApi.setProfile(repositoryId, { profileId })),
+      );
+      return results.flatMap((result, index) =>
+        result.status === 'rejected'
+          ? [{ repositoryId: repositoryIds[index], error: result.reason }]
+          : [],
+      );
+    },
+    // A worktree shares its config with the repository it came from, so all are reread.
+    onSettled: () => invalidateProfiles(queryClient),
   });
 }
 

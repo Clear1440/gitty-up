@@ -129,7 +129,11 @@ export const github = {
   describe: (repository) => `${repository.owner}/${repository.repo}`,
 
   findCredential: (repoPath) =>
-    findCredential(repoPath, { host: 'github.com', envNames: ['GH_TOKEN', 'GITHUB_TOKEN'] }),
+    findCredential(repoPath, {
+      host: 'github.com',
+      envNames: ['GH_TOKEN', 'GITHUB_TOKEN'],
+      cli: { command: 'gh', args: ['auth', 'token', '--hostname', 'github.com'] },
+    }),
 
   /**
    * Open pull requests, with review and check status when there is a token to ask

@@ -28,11 +28,16 @@ export function describeRemoteHost(url) {
 }
 
 async function readPullRequests(repoPath, { host, repository }) {
+  let credential = null;
   try {
-    const credential = await host.findCredential(repoPath);
+    credential = await host.findCredential(repoPath);
     return await host.list(repository, credential);
   } catch (error) {
-    console.warn(`Could not list pull requests for ${host.describe(repository)}: ${error.message}`);
+    // Without a token a private repository answers as if it didn't exist.
+    const hint = credential ? '' : ' (no token found, so only a public repository can answer)';
+    console.warn(
+      `Could not list pull requests for ${host.describe(repository)}: ${error.message}${hint}`,
+    );
     return [];
   }
 }

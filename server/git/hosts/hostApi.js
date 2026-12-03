@@ -1,4 +1,5 @@
 import { runGit } from '../runGit.js';
+import { readCliToken } from './cliToken.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const CREDENTIAL_TIMEOUT_MS = 10_000;
@@ -40,18 +41,8 @@ export async function requestJson(url, { method = 'GET', headers = {}, body } = 
   return data;
 }
 
-/**
- * What to call a host with, as `{ token, username, fromEnvironment }`, or null to go
- * without, which only reaches public repositories. The first of `envNames` that is set
- * wins. Failing that, this asks git for what it would push to `host` with. Nobody is
- * there to answer a sign-in window, so the credential manager must never open one.
- */
-export async function findCredential(repoPath, { host, envNames }) {
-  for (const name of envNames) {
-    const token = process.env[name];
-    if (token) return { token, username: null, fromEnvironment: true };
-  }
-
+/** What git would push to `host` over https with, or null. */
+async function askGit(repoPath, host) {
   try {
     const output = await runGit(repoPath, ['credential', 'fill'], {
       input: `protocol=https\nhost=${host}\n\n`,
@@ -64,6 +55,29 @@ export async function findCredential(repoPath, { host, envNames }) {
   } catch {
     return null;
   }
+}
+
+/**
+ * What to call a host with, as `{ token, username, fromEnvironment }`, or null to go
+ * without, which only reaches public repositories. The first of `envNames` that is set
+ * wins. Failing that, this asks git for what it would push to `host` with. Nobody is
+ * there to answer a sign-in window, so the credential manager must never open one.
+ * Last comes the host's own command line tool, `cli`, as `{ command, args }`, for those
+ * who clone over SSH and so have nothing stored for https. Its token is sent as a
+ * bearer token, as one from the environment is.
+ */
+export async function findCredential(repoPath, { host, envNames, cli }) {
+  for (const name of envNames) {
+    const token = process.env[name];
+    if (token) return { token, username: null, fromEnvironment: true };
+  }
+
+  const stored = await askGit(repoPath, host);
+  if (stored) return stored;
+
+  if (!cli) return null;
+  const token = await readCliToken(cli);
+  return token ? { token, username: null, fromEnvironment: true } : null;
 }
 
 /**
