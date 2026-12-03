@@ -1,0 +1,228 @@
+/*
+ * A miniature of the repository page. Its --color-* properties are set on .window, so
+ * everything inside, the tree included, takes the previewed scheme's colors.
+ */
+.window {
+  container-type: inline-size;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  box-shadow: 0 6px 18px var(--color-shadow);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  user-select: none;
+  /* Fades between schemes as they are hovered in the list. */
+  transition: background-color 0.15s ease;
+}
+
+.titleBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.dots {
+  display: flex;
+  gap: 6px;
+}
+
+.dots span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+
+.tab {
+  padding: 2px var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-selected);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.body {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+}
+
+.sidebar {
+  padding: var(--space-2);
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.heading {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.branches {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.branch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px var(--space-1) 4px calc(var(--space-2) + var(--branch-depth, 0) * var(--space-4));
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+}
+
+.branch > :first-child {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.branch > .iconCurrent {
+  color: var(--color-primary);
+}
+
+.branchName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.currentBranch .branchName {
+  color: var(--color-primary-strong);
+  font-weight: var(--font-weight-semibold);
+}
+
+.selectedBranch {
+  background: var(--color-surface-selected);
+  box-shadow: inset 2px 0 0 var(--color-primary);
+}
+
+.history {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+}
+
+.commit {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  height: var(--size-commit-row);
+  padding-right: var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.selectedCommit {
+  background: var(--color-primary-subtle);
+}
+
+/* The labels float over the tree beside their node, as on the history page. */
+.tree {
+  display: grid;
+  align-items: center;
+}
+
+.tree > * {
+  grid-area: 1 / 1;
+}
+
+.tree svg {
+  display: block;
+}
+
+.labels {
+  display: flex;
+  gap: var(--space-1);
+  padding-right: var(--space-2);
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.labelHead {
+  border-color: var(--color-primary);
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-strong);
+}
+
+.labelBranch {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+
+.labelTag {
+  border-color: var(--color-warning);
+  background: var(--color-warning-subtle);
+  color: var(--color-warning);
+}
+
+.subject,
+.author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subject {
+  font-weight: var(--font-weight-medium);
+}
+
+.uncommitted {
+  grid-column: 2 / -1;
+  color: var(--color-warning);
+}
+
+.author {
+  color: var(--color-text-muted);
+}
+
+.hash {
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+/* Too narrow for both: the tree is what the preview is for. */
+@container (max-width: 560px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar,
+  .author {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .window {
+    transition: none;
+  }
+}
