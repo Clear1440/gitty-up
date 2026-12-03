@@ -103,6 +103,16 @@ describe('KeyboardHelper', () => {
     expect(KeyboardHelper.isSubmitShortcut({ key: 'Enter' })).toBe(false);
     expect(KeyboardHelper.isSubmitShortcut({ key: 'a', ctrlKey: true })).toBe(false);
   });
+
+  it('tells closing a tab from reopening one', () => {
+    expect(KeyboardHelper.isCloseTabShortcut({ key: 'w', ctrlKey: true })).toBe(true);
+    expect(KeyboardHelper.isCloseTabShortcut({ key: 'W', ctrlKey: true, shiftKey: true })).toBe(false);
+    // Shift makes the key a capital T, and caps lock can do the opposite.
+    expect(KeyboardHelper.isReopenTabShortcut({ key: 'T', ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(KeyboardHelper.isReopenTabShortcut({ key: 't', metaKey: true, shiftKey: true })).toBe(true);
+    expect(KeyboardHelper.isReopenTabShortcut({ key: 't', ctrlKey: true })).toBe(false);
+    expect(KeyboardHelper.isReopenTabShortcut({ key: 'T', shiftKey: true })).toBe(false);
+  });
 });
 
 describe('TimeHelper', () => {
