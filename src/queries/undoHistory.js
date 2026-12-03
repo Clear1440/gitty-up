@@ -22,6 +22,7 @@ const KEEPS_HISTORY = new Set([
   'resolveConflict',
   'unresolveConflict',
   'discard',
+  'restoreFiles',
   'ignore',
   'rewordLastCommit',
   'renameBranch',
@@ -51,9 +52,25 @@ function splitConflicted(paths, status) {
   };
 }
 
-/** The step that takes back `name` run with `input`, or null if it can't be taken back. */
-export function undoStepFor(name, input = {}, statusBefore = null) {
+/**
+ * The step that takes back `name` run with `input`, or null if it can't be taken back.
+ * `result` is what the action answered with, such as the backup a discard keeps.
+ */
+export function undoStepFor(name, input = {}, statusBefore = null, result = null) {
   switch (name) {
+    case 'discard':
+    case 'discardLines': {
+      const files = result?.backup;
+      if (!files?.length) return null;
+      return {
+        kind: 'actions',
+        actions: [{ name: 'restoreFiles', input: { files } }],
+        label:
+          name === 'discard'
+            ? `Brought back the changes to ${describePaths(files.map((file) => file.path))}`
+            : `Brought back the discarded lines in ${files[0].path}`,
+      };
+    }
     case 'stage': {
       const everything = [
         ...(statusBefore?.unstaged ?? []),
@@ -124,14 +141,30 @@ function historyOf(repositoryId) {
   return histories.get(repositoryId);
 }
 
-/** Notes that `name` ran with `input`, with the status from before it ran. */
-export function recordAction(repositoryId, name, input, statusBefore) {
+/**
+ * Notes that `name` ran with `input`, with the status from before it ran and what it
+ * answered with. Returns the step that takes it back, or null.
+ */
+export function recordAction(repositoryId, name, input, statusBefore, result = null) {
   const history = historyOf(repositoryId);
   if (!KEEPS_HISTORY.has(name)) history.length = 0;
-  const step = undoStepFor(name, input, statusBefore);
-  if (!step) return;
+  const step = undoStepFor(name, input, statusBefore, result);
+  if (!step) return null;
   history.push(step);
   if (history.length > MAX_STEPS) history.shift();
+  return step;
+}
+
+/**
+ * Takes `step` off the history wherever it is, as an Undo button for one action does.
+ * False when it is gone already, having been undone or cleared.
+ */
+export function takeUndoStepOf(repositoryId, step) {
+  const history = historyOf(repositoryId);
+  const index = history.indexOf(step);
+  if (index === -1) return false;
+  history.splice(index, 1);
+  return true;
 }
 
 /**

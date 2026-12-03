@@ -689,6 +689,28 @@ describe('branches', () => {
     expect(draft.status).toBe(400);
   });
 
+  it('links a commit to its page on the host, once a remote branch holds it', async () => {
+    const hash = git(repo.work, 'rev-parse', 'HEAD');
+    const linkOf = async (commit) => request('GET', `${repo.api}/commits/${commit}/link`);
+
+    expect((await linkOf(hash)).body).toBeNull();
+
+    git(repo.work, 'remote', 'add', 'hub', 'https://github.com/acme/widgets.git');
+    const unpushed = await linkOf(hash.slice(0, 7));
+    expect(unpushed.body).toEqual({
+      url: `https://github.com/acme/widgets/commit/${hash}`,
+      hostName: 'GitHub',
+      remote: 'hub',
+      pushed: false,
+    });
+
+    git(repo.work, 'update-ref', 'refs/remotes/hub/main', hash);
+    expect((await linkOf(hash)).body.pushed).toBe(true);
+
+    expect((await linkOf('--all')).status).toBe(400);
+    expect((await linkOf('0123456789abcdef')).status).toBe(404);
+  });
+
   it('asks for a branch, base and title before opening a pull request', async () => {
     const missing = await request('POST', `${repo.api}/pull-requests`, { branch: 'main' });
     expect(missing.status).toBe(400);
@@ -796,6 +818,53 @@ describe('committing', () => {
     const { body: clean } = await request('GET', `${repo.api}/status`);
     expect(clean.unstaged).toHaveLength(0);
     expect(await fs.readFile(path.join(repo.work, 'readme.txt'), 'utf8')).toBe('one\n');
+  });
+
+  it('puts discarded files back byte for byte from the backup the discard answers with', async () => {
+    const bytes = Buffer.from([0, 255, 13, 10, 1, 2, 3]);
+    await fs.writeFile(path.join(repo.work, 'readme.txt'), 'changed\r\n');
+    await fs.mkdir(path.join(repo.work, 'new'));
+    await fs.writeFile(path.join(repo.work, 'new', 'blob.bin'), bytes);
+
+    const discarded = await request('POST', `${repo.api}/discard`, {
+      paths: ['readme.txt', 'new/blob.bin'],
+    });
+    expect(discarded.status).toBe(200);
+    expect(discarded.body.backup).toHaveLength(2);
+    expect(await fs.readFile(path.join(repo.work, 'readme.txt'), 'utf8')).toBe('one\n');
+
+    const restored = await request('POST', `${repo.api}/restore-files`, {
+      files: discarded.body.backup,
+    });
+    expect(restored.status).toBe(204);
+    expect(await fs.readFile(path.join(repo.work, 'readme.txt'), 'utf8')).toBe('changed\r\n');
+    expect(await fs.readFile(path.join(repo.work, 'new', 'blob.bin'))).toEqual(bytes);
+  });
+
+  it('deletes a file again when taking back the discard that restored it', async () => {
+    await fs.rm(path.join(repo.work, 'readme.txt'));
+    const { body } = await request('POST', `${repo.api}/discard`, { paths: ['readme.txt'] });
+    expect(await fs.readFile(path.join(repo.work, 'readme.txt'), 'utf8')).toBe('one\n');
+
+    await request('POST', `${repo.api}/restore-files`, { files: body.backup });
+    await expect(fs.stat(path.join(repo.work, 'readme.txt'))).rejects.toThrow();
+  });
+
+  it('leaves a file edited since the discard as it is, rather than undo over it', async () => {
+    await fs.writeFile(path.join(repo.work, 'readme.txt'), 'changed\n');
+    const { body } = await request('POST', `${repo.api}/discard`, { paths: ['readme.txt'] });
+    await fs.writeFile(path.join(repo.work, 'readme.txt'), 'edited since\n');
+
+    const restored = await request('POST', `${repo.api}/restore-files`, { files: body.backup });
+    expect(restored.status).toBe(409);
+    expect(await fs.readFile(path.join(repo.work, 'readme.txt'), 'utf8')).toBe('edited since\n');
+  });
+
+  it('refuses a backup that names a path outside the repository', async () => {
+    const restored = await request('POST', `${repo.api}/restore-files`, {
+      files: [{ path: '../escape.txt', before: null, after: null }],
+    });
+    expect(restored.status).toBe(400);
   });
 });
 
@@ -1350,9 +1419,21 @@ describe('staging parts of a file', () => {
       ['-line 2', '+second'].includes(text),
     );
 
-    expect(status).toBe(204);
+    expect(status).toBe(200);
     expect(await workContent('numbers.txt')).toBe(asFile(NUMBERS.with(24, 'twenty-fifth')));
     expect(stagedDiff()).toBe('');
+  });
+
+  it('takes back discarding lines', async () => {
+    await write('numbers.txt', NUMBERS.with(1, 'second'));
+
+    const { body } = await discardMatching('numbers.txt', (text) =>
+      ['-line 2', '+second'].includes(text),
+    );
+    expect(await workContent('numbers.txt')).toBe(asFile(NUMBERS));
+
+    await request('POST', `${repo.api}/restore-files`, { files: body.backup });
+    expect(await workContent('numbers.txt')).toBe(asFile(NUMBERS.with(1, 'second')));
   });
 
   it('discards one added line out of several in the same hunk', async () => {
@@ -1391,7 +1472,7 @@ describe('staging parts of a file', () => {
       untracked: true,
     });
 
-    expect(status).toBe(204);
+    expect(status).toBe(200);
     expect(await workContent('new.txt')).toBe('one\nthree\n');
   });
 
@@ -1402,7 +1483,7 @@ describe('staging parts of a file', () => {
 
     const { status } = await discardMatching('numbers.txt', (text) => text.startsWith('+drop'));
 
-    expect(status).toBe(204);
+    expect(status).toBe(200);
     expect(await workContent('numbers.txt')).toBe(
       asFile([...NUMBERS, 'keep']).replaceAll('\n', '\r\n'),
     );

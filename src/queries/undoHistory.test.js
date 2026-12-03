@@ -4,6 +4,7 @@ import {
   recordAction,
   recordFailedAction,
   takeUndoStep,
+  takeUndoStepOf,
   undoStepFor,
 } from './undoHistory.js';
 
@@ -116,5 +117,34 @@ describe('the history', () => {
     recordAction('one', 'stage', { paths: ['a.txt'] }, status());
     expect(takeUndoStep('two')).toBeNull();
     expect(takeUndoStep('one')).not.toBeNull();
+  });
+});
+
+describe('taking back a discard', () => {
+  const backup = [{ path: 'a.txt', before: 'b'.repeat(40), after: null, mode: 420 }];
+
+  it('puts the files back from the backup the discard answered with', () => {
+    expect(undoStepFor('discard', { paths: ['a.txt'] }, null, { backup })).toEqual({
+      kind: 'actions',
+      actions: [{ name: 'restoreFiles', input: { files: backup } }],
+      label: 'Brought back the changes to a.txt',
+    });
+    expect(undoStepFor('discardLines', { path: 'a.txt' }, null, { backup }).label).toBe(
+      'Brought back the discarded lines in a.txt',
+    );
+  });
+
+  it('has nothing to offer when no backup could be kept', () => {
+    expect(undoStepFor('discard', { paths: ['a.txt'] }, null, { backup: null })).toBeNull();
+  });
+
+  it('lets a toast take back its own step, once, wherever it is in the history', () => {
+    const discarded = recordAction('repo', 'discard', { paths: ['a.txt'] }, null, { backup });
+    recordAction('repo', 'stage', { paths: ['b.txt'] }, status());
+
+    expect(takeUndoStepOf('repo', discarded)).toBe(true);
+    expect(takeUndoStepOf('repo', discarded)).toBe(false);
+    expect(takeUndoStep('repo').actions[0].name).toBe('unstage');
+    expect(takeUndoStep('repo')).toBeNull();
   });
 });

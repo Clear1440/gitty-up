@@ -1,12 +1,20 @@
-import { CloseOutlined, DownOutlined, SearchOutlined, UpOutlined } from '@ant-design/icons';
-import { Button, Input } from 'antd';
+import {
+  CalendarOutlined,
+  CloseOutlined,
+  DownOutlined,
+  LoadingOutlined,
+  SearchOutlined,
+  UpOutlined,
+} from '@ant-design/icons';
+import { Button, DatePicker, Input } from 'antd';
 import { useEffect, useRef } from 'react';
 import { Tooltip } from '../../../components/Tooltip.jsx';
 import styles from './CommitSearch.module.css';
 
 /**
  * The history's search box. Enter goes to the next match and Shift+Enter to the one
- * before, and Escape closes it. `current` is the index of the match on show.
+ * before, and Escape closes it. `current` is the index of the match on show. Beside it,
+ * a date and time picker calls `onSeekDate` with the moment picked, in milliseconds.
  */
 export function CommitSearch({
   query,
@@ -19,6 +27,8 @@ export function CommitSearch({
   canSearchOlder,
   isSearchingOlder,
   onSearchOlder,
+  onSeekDate,
+  isSeeking,
 }) {
   const inputRef = useRef(null);
 
@@ -79,6 +89,20 @@ export function CommitSearch({
           onClick={() => onStep(1)}
         />
       </Tooltip>
+      {/* No tooltip: it would sit over the open calendar. */}
+      <DatePicker
+        size="small"
+        className={styles.date}
+        showTime={{ format: 'HH:mm' }}
+        format="YYYY-MM-DD HH:mm"
+        placeholder="Go to date"
+        aria-label="Go to the last commit made by a date and time"
+        // Picking only says where to go, so the box empties again for the next time.
+        value={null}
+        disabled={isSeeking}
+        suffix={isSeeking ? <LoadingOutlined /> : <CalendarOutlined />}
+        onChange={(date) => date && onSeekDate(date.valueOf())}
+      />
       {hasQuery && canSearchOlder && (
         <Tooltip title="Only the commits loaded so far are searched">
           <Button size="small" loading={isSearchingOlder} onClick={onSearchOlder}>

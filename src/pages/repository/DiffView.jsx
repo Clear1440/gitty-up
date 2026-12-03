@@ -1,6 +1,5 @@
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useConfirmDanger } from '../../components/useConfirmDanger.js';
 import { useDiff } from '../../queries/git.js';
 import { ListHelper } from '../../utils/ListHelper.js';
 import { SetHelper } from '../../utils/SetHelper.js';
@@ -51,22 +50,12 @@ export function DiffView({ file }) {
 
   const verb = file?.staged ? 'Unstage' : 'Stage';
 
-  // Only unstaged changes can be thrown away here: staged ones are unstaged first.
-  const confirmDanger = useConfirmDanger();
+  // Only unstaged changes can be thrown away here: staged ones are unstaged first. There
+  // is no need to ask first, as the toast it leaves, and Ctrl+Z, bring the lines back.
   const canDiscard = Boolean(file) && !file.staged;
   const discardLines = useCallback(
-    (lines) =>
-      confirmDanger({
-        title: `Discard ${TextHelper.countOf(lines.length, 'changed line')}?`,
-        content: file.untracked
-          ? `${lines.length === 1 ? 'It comes' : 'They come'} out of ${file.path}. This cannot be undone.`
-          : `In ${file.path}, ${lines.length === 1 ? 'it goes' : 'they go'} back to how ${
-              lines.length === 1 ? 'it is' : 'they are'
-            } staged or last committed. This cannot be undone.`,
-        okText: 'Discard',
-        onOk: () => run('discardLines', { ...file, fullFile, hash, lines }),
-      }),
-    [confirmDanger, run, file, fullFile, hash],
+    (lines) => run('discardLines', { ...file, fullFile, hash, lines }),
+    [run, file, fullFile, hash],
   );
 
   const renderContent = () => {

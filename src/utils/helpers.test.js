@@ -236,7 +236,9 @@ describe('StorageHelper', () => {
 });
 
 describe('PathHelper', () => {
-  it('finds a file’s extension and folder', () => {
+  it('finds a file’s name, extension and folder', () => {
+    expect(PathHelper.nameOf('logs/today.log')).toBe('today.log');
+    expect(PathHelper.nameOf('readme.txt')).toBe('readme.txt');
     expect(PathHelper.extensionOf('logs/today.log')).toBe('.log');
     expect(PathHelper.extensionOf('.env')).toBeNull();
     expect(PathHelper.extensionOf('src.d/readme')).toBeNull();

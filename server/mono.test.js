@@ -300,6 +300,18 @@ describe('staging and committing', () => {
     const { unstaged } = await getStatus();
     expect(unstaged.map(({ path: file }) => file)).toEqual(['api/server.js']);
   });
+
+  it('takes back a discard in the right repository', async () => {
+    const { body } = await request('POST', `${mono.route}/discard`, { paths: ['web/client.js'] });
+    expect(body.backup.map(({ path: file }) => file)).toEqual(['web/client.js']);
+
+    await request('POST', `${mono.route}/restore-files`, { files: body.backup });
+    const { unstaged } = await getStatus();
+    expect(unstaged.map(({ path: file }) => file).sort()).toEqual([
+      'api/server.js',
+      'web/client.js',
+    ]);
+  });
 });
 
 describe('history', () => {

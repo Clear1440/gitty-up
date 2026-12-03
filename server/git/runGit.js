@@ -23,11 +23,12 @@ const GIT_ENV = {
  * Runs git without a shell and resolves with stdout.
  * Exit codes outside `allowedExitCodes` reject with an ApiError.
  * `input` is written to the command's stdin, and `env` adds to its environment.
+ * `encoding: 'buffer'` resolves with the raw bytes, for file contents that may not be text.
  */
 export function runGit(
   cwd,
   args,
-  { timeout = LOCAL_TIMEOUT_MS, allowedExitCodes = [0], input, env } = {},
+  { timeout = LOCAL_TIMEOUT_MS, allowedExitCodes = [0], input, env, encoding = 'utf8' } = {},
 ) {
   return new Promise((resolve, reject) => {
     const child = execFile(
@@ -39,6 +40,7 @@ export function runGit(
         env: { ...process.env, ...GIT_ENV, ...env },
         maxBuffer: MAX_OUTPUT_BYTES,
         windowsHide: true,
+        encoding,
       },
       (error, stdout, stderr) => {
         const exitCode = error ? error.code : 0;
@@ -72,6 +74,6 @@ function toGitFailure(error, args, stdout, stderr) {
     return ApiError.gitFailure(`git ${args[0]} timed out.`);
   }
   // Merge conflicts report on stdout, most other failures on stderr.
-  const output = [stderr, stdout].map((text) => text.trim()).filter(Boolean);
+  const output = [stderr, stdout].map((text) => String(text).trim()).filter(Boolean);
   return ApiError.gitFailure(output[0] ?? `git ${args[0]} failed.`, output.join('\n'));
 }
