@@ -9,6 +9,7 @@ import { GIT_CONCURRENCY } from '../git/runGit.js';
 import { describeScript, loadGittyConfig } from '../scripts/gittyConfig.js';
 import { findRun, runScript, startScript } from '../scripts/runScript.js';
 import { AsyncHelper } from '../utils/AsyncHelper.js';
+import { FileManagerHelper } from '../utils/FileManagerHelper.js';
 import { ValidationHelper } from '../utils/ValidationHelper.js';
 
 const DEFAULT_COMMIT_PAGE_SIZE = 100;
@@ -798,6 +799,19 @@ export function createRepositoriesRouter(store, { settings } = {}) {
     const folder = ValidationHelper.requireTrimmedString(request.body?.path, 'path');
     const workingTree = await resolveFolder(folder);
     response.json(await withSummary(await store.resolveStub(id, workingTree)));
+  });
+
+  /** Opens the repository's folder in the platform's file manager. */
+  router.post('/:repositoryId/reveal', async (request, response) => {
+    const { name, path: folder } = request.repository;
+    if (!folder) throw ApiError.badRequest(`${name} has no folder on this machine.`);
+    await assertDirectory(folder);
+    try {
+      await FileManagerHelper.openFolder(folder);
+    } catch (error) {
+      throw ApiError.badRequest(`Could not open the folder: ${error.message}`);
+    }
+    response.status(204).end();
   });
 
   router.use('/:repositoryId', requireWorkingCopy, createGitRouter(settings));

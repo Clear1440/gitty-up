@@ -10,6 +10,7 @@ export const repositoriesApi = {
   addStub: (url) => http.post('/repositories/stubs', { url }),
   clone: (repositoryId, parentPath) =>
     http.post(`/repositories/${repositoryId}/clone`, { parentPath }),
+  revealFolder: (repositoryId) => http.post(`/repositories/${repositoryId}/reveal`),
   locate: (repositoryId, path) => http.post(`/repositories/${repositoryId}/locate`, { path }),
   setGroups: (repositoryId, groupIds) =>
     http.put(`/repositories/${repositoryId}/groups`, { groupIds }),

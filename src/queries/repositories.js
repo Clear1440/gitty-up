@@ -83,6 +83,11 @@ export function useUnlinkRepository() {
   return useRepositoryListMutation(repositoriesApi.unlink);
 }
 
+/** Opens a repository's folder in Explorer, Finder or the like. Nothing to refresh after. */
+export function useRevealRepositoryFolder() {
+  return useMutation({ mutationFn: repositoriesApi.revealFolder });
+}
+
 export function useAddRepositoryStub() {
   return useRepositoryListMutation(repositoriesApi.addStub);
 }

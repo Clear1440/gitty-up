@@ -8,6 +8,7 @@ import {
   ExportOutlined,
   FolderOpenOutlined,
   FolderOutlined,
+  FolderViewOutlined,
   MoreOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
@@ -21,6 +22,7 @@ import { useConfirmDanger } from '../../components/useConfirmDanger.js';
 import { paths } from '../../paths.js';
 import {
   useCreateGroup,
+  useRevealRepositoryFolder,
   useSetRepositoryGroups,
   useUnlinkRepository,
 } from '../../queries/repositories.js';
@@ -38,6 +40,14 @@ import { DRAG_TYPE, useRepositoryList } from './useRepositoryList.js';
 import { useRepositorySelectionContext } from './useRepositorySelection.js';
 
 const MIDDLE_BUTTON = 1;
+
+/** What the platform calls opening a folder in its file manager. */
+const REVEAL_LABEL = (() => {
+  const platform = typeof navigator === 'undefined' ? '' : navigator.platform;
+  if (/^Win/.test(platform)) return 'Show in File Explorer';
+  if (/Mac/.test(platform)) return 'Reveal in Finder';
+  return 'Open in file manager';
+})();
 
 /**
  * What the pointer carries while dragging: the row itself, with a badge counting the
@@ -187,6 +197,7 @@ export function RepositoryRow({ repository, groups, sectionId = UNGROUPED, color
   const unlink = useUnlinkRepository();
   const setGroups = useSetRepositoryGroups();
   const createGroup = useCreateGroup();
+  const reveal = useRevealRepositoryFolder();
   const [naming, setNaming] = useState(false);
   const { closeTab, openTab } = useTabs();
   const selection = useRepositorySelectionContext();
@@ -228,6 +239,22 @@ export function RepositoryRow({ repository, groups, sectionId = UNGROUPED, color
     setDrag({ kind: 'repository', repositoryIds, fromSectionId: sectionId });
   };
 
+  const revealFolder = async () => {
+    try {
+      await reveal.mutateAsync(repository.id);
+    } catch (error) {
+      notification.error({ title: 'Could not open the folder', description: error.message });
+    }
+  };
+  // Only a folder that is still on disk can be shown.
+  const canReveal = !isStub && repository.available;
+  const revealItem = {
+    key: 'reveal',
+    label: REVEAL_LABEL,
+    icon: <FolderViewOutlined />,
+    onClick: revealFolder,
+  };
+
   const selectedCount = selection.selectedIds.length;
   const contextItems = [
     {
@@ -236,6 +263,8 @@ export function RepositoryRow({ repository, groups, sectionId = UNGROUPED, color
       icon: <ExportOutlined />,
       onClick: selection.openSelected,
     },
+    // One folder at a time: a window per selected repository would be a surprise.
+    ...(canReveal && contextIds.length === 1 ? [revealItem] : []),
     profileMenu.item,
     { type: 'divider' },
     { key: 'clear', label: 'Clear selection', icon: <CloseOutlined />, onClick: selection.clear },
@@ -291,6 +320,7 @@ export function RepositoryRow({ repository, groups, sectionId = UNGROUPED, color
   ];
 
   const menuItems = [
+    ...(canReveal ? [revealItem, { type: 'divider' }] : []),
     { key: 'groups', label: 'Groups', icon: <FolderOutlined />, children: groupItems },
     { key: 'unlink', label: 'Unlink', icon: <DisconnectOutlined />, onClick: confirmUnlink },
   ];
