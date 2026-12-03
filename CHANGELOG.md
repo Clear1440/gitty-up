@@ -6,6 +6,15 @@ version's section.
 
 ## Unreleased
 
+### Added
+
+- **Preview a color scheme before picking it.** Settings › Appearance shows a small window of a
+  repository, its branch list and history tree included. Hover a scheme in the list, or move to it
+  with the arrow keys, and the window shows it in that scheme's colors.
+- **zsh for `.gitty` scripts.** `"shell": "zsh"` runs a command after loading your `.zshrc`, so
+  its aliases and functions work as in a terminal, and `.zsh` files run with zsh. Scripts also
+  find your login shell's setup when the app was started without `SHELL` set.
+
 ### Fixed
 
 - **Double-clicking a remote branch of the checked out branch's name pulls it**, even when the
