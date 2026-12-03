@@ -34,7 +34,8 @@ version's section.
   **Undo** button. Ctrl+Z (Cmd+Z) brings them back too. *Discard all changes…* still asks.
 - **Older commits load as you scroll** down the history, instead of with a *Load more* button.
 - **The sidebar remembers which sections you closed.** Close Tags or Stashes once and they
-  stay closed, in every repository and after a restart.
+  stay closed, in every repository and after a restart. Tags now sit below Stashes, above
+  Worktrees.
 - **Reflog and the git profile share one menu.** The button at the right of the toolbar, with
   the profile's icon, holds both, which leaves the toolbar room for the actions used most.
 

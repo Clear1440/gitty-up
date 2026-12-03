@@ -163,14 +163,14 @@ export function BranchSidebar({ resizeHandle }) {
       ? []
       : [
           {
-            key: 'tags',
-            label: `Tags (${tags.length})`,
-            children: <TagList tags={tags} filtered={allTags.length > 0} />,
-          },
-          {
             key: 'stashes',
             label: `Stashes (${stashes.length})`,
             children: <StashList stashes={stashes} />,
+          },
+          {
+            key: 'tags',
+            label: `Tags (${tags.length})`,
+            children: <TagList tags={tags} filtered={allTags.length > 0} />,
           },
           {
             key: 'worktrees',
