@@ -2927,7 +2927,8 @@ describe('scripts from .gitty', () => {
     expect(body.output).not.toContain('never');
   });
 
-  it.runIf(hasZsh)('runs zsh commands and .zsh files after the .zshrc', async () => {
+  // Release runs only (CI sets CI): it would load whatever zsh and .zshrc this computer has.
+  it.runIf(process.env.CI && hasZsh)('runs zsh commands and .zsh files after the .zshrc', async () => {
     // A .zshrc of its own, found through ZDOTDIR, which the setup sets as a terminal's would.
     const zdotdir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitty-zdotdir-'));
     await fs.writeFile(
