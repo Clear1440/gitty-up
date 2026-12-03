@@ -13,6 +13,16 @@ let sandbox;
 let server;
 let baseUrl;
 
+/** Whether zsh is installed, for the tests that need it. */
+const hasZsh = (() => {
+  try {
+    execFileSync('zsh', ['-fc', 'true'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
 const git = (cwd, ...args) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
@@ -2915,6 +2925,45 @@ describe('scripts from .gitty', () => {
     expect(body.output).toContain('before');
     expect(body.output).toContain('Setup failed with exit code 4');
     expect(body.output).not.toContain('never');
+  });
+
+  it.runIf(hasZsh)('runs zsh commands and .zsh files after the .zshrc', async () => {
+    // A .zshrc of its own, found through ZDOTDIR, which the setup sets as a terminal's would.
+    const zdotdir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitty-zdotdir-'));
+    await fs.writeFile(
+      path.join(zdotdir, '.zshrc'),
+      ['alias greet="echo hello from"', 'shout() { print -r -- "${(U)*}" }', 'false'].join('\n'),
+    );
+    await fs.writeFile(path.join(repo.work, 'run.zsh'), 'print -r -- "zsh file:$ZSH_VERSION[1]"\n');
+    await fs.writeFile(
+      path.join(repo.work, '.gitty'),
+      JSON.stringify({
+        setup: { shell: 'bash', command: `export ZDOTDIR='${zdotdir}'` },
+        scripts: [
+          { name: 'Rc', shell: 'zsh', command: ['greet zshrc', 'shout quiet'], args: ["it's"] },
+          { name: 'Stops', shell: 'zsh', command: ['echo first', 'false', 'echo never'] },
+          { name: 'File', path: 'run.zsh' },
+        ],
+      }),
+    );
+    const run = async (name) =>
+      (await request('POST', `${repo.api}/scripts/run`, { name })).body;
+
+    try {
+      const rc = await run('Rc');
+      expect(rc.exitCode).toBe(0);
+      expect(rc.output.trim().split('\n')).toEqual(['hello from zshrc', "QUIET IT'S"]);
+
+      const stops = await run('Stops');
+      expect(stops.exitCode).toBe(1);
+      expect(stops.output.trim()).toBe('first');
+
+      const file = await run('File');
+      expect(file.exitCode).toBe(0);
+      expect(file.output).toMatch(/zsh file:\d/);
+    } finally {
+      await fs.rm(zdotdir, { recursive: true, force: true });
+    }
   });
 
   it.runIf(process.platform === 'win32')('runs a setup in PowerShell and cmd', async () => {

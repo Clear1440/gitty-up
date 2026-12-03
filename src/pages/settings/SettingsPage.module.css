@@ -102,6 +102,17 @@
   width: 260px;
 }
 
+.preview {
+  margin: 0;
+}
+
+.previewCaption {
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  text-align: center;
+}
+
 .schemeOption {
   display: inline-flex;
   align-items: center;
