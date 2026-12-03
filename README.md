@@ -350,13 +350,15 @@ output. The file is JSON:
   `description`.
 - A `path` is relative to the file that lists it. For a shared file fetched over HTTP, it is
   relative to the repository instead. Files run by extension: `.js` with node, `.ps1` with
-  PowerShell, `.sh` with bash (Git for Windows' bash on Windows), `.py` with Python, `.cmd` and
-  `.bat` with cmd, and anything else directly.
+  PowerShell, `.sh` with bash (Git for Windows' bash on Windows), `.zsh` with zsh, `.py` with
+  Python, `.cmd` and `.bat` with cmd, and anything else directly.
 - A `command` is a terminal command, or a list of them to run in order. It stops at the first
-  one that fails. `shell` picks what runs it: `bash`, `sh`, `powershell`, `pwsh` or `cmd`.
-  Without one it runs in the system shell (cmd on Windows, sh elsewhere). On Windows, `bash` and
-  `sh` use the bash that comes with Git for Windows. Any `args` are quoted and added to the end
-  of the last command.
+  one that fails. `shell` picks what runs it: `bash`, `sh`, `zsh`, `powershell`, `pwsh` or
+  `cmd`. Without one it runs in the system shell (cmd on Windows, sh elsewhere). On Windows, `bash`
+  and `sh` use the bash that comes with Git for Windows. `zsh` loads your `.zshrc` first (from
+  `$ZDOTDIR` or your home folder), so its aliases and functions work as in a new terminal, and a
+  line in it that fails doesn't stop the script. Any `args` are quoted and added to the end of
+  the last command.
 - Scripts get `GITTY_REPO_PATH` and `GITTY_SCRIPT_NAME` in their environment, and stop after 10
   minutes.
 
