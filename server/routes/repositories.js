@@ -107,6 +107,13 @@ function action(router, route, run) {
   });
 }
 
+/** Like `action`, for one that answers with what the client needs to know about it. */
+function answeringAction(router, route, run) {
+  router.post(route, async (request, response) => {
+    response.json(await run(request.service, request.target, request.body ?? {}));
+  });
+}
+
 function createGitRouter(settings) {
   const router = Router({ mergeParams: true });
 
@@ -173,6 +180,11 @@ function createGitRouter(settings) {
         skip: ValidationHelper.toCount(skip, 0),
       }),
     );
+  });
+
+  // Answers `{ url, hostName, remote, pushed }`, or null off any known host. No network.
+  router.get('/commits/:hash/link', async (request, response) => {
+    response.json(await request.service.getCommitLink(request.target, request.params.hash));
   });
 
   router.get('/commits/:hash', async (request, response) => {
@@ -487,7 +499,8 @@ function createGitRouter(settings) {
       lines: ValidationHelper.requireLines(body.lines),
     }),
   );
-  action(router, '/discard-lines', (service, target, body) =>
+  // Answers `{ backup }`, which /restore-files takes to undo it.
+  answeringAction(router, '/discard-lines', (service, target, body) =>
     service.discardLines(target, {
       filePath: ValidationHelper.requireString(body.path, 'path'),
       untracked: body.untracked === true,
@@ -507,8 +520,12 @@ function createGitRouter(settings) {
   action(router, '/unresolve-conflict', (service, target, { path }) =>
     service.unresolveConflict(target, { filePath: ValidationHelper.requireString(path, 'path') }),
   );
-  action(router, '/discard', (service, target, { paths }) =>
+  // Answers `{ backup }`, which /restore-files takes to undo it.
+  answeringAction(router, '/discard', (service, target, { paths }) =>
     service.discard(target, { paths: ValidationHelper.requirePaths(paths) }),
+  );
+  action(router, '/restore-files', (service, target, { files }) =>
+    service.restoreFiles(target, { files }),
   );
   action(router, '/discard-all', (service, target) => service.discardAll(target));
   action(router, '/ignore', (service, target, { paths, kind }) =>

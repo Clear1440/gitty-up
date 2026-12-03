@@ -1,4 +1,9 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { App } from 'antd';
 import { useConfirmDanger } from '../../../components/useConfirmDanger.js';
+import { commitLinkQuery } from '../../../queries/git.js';
+import { useRemoteHosts } from '../../../queries/pullRequests.js';
+import { LinkHelper } from '../../../utils/LinkHelper.js';
 import { CommitHelper } from '../CommitHelper.js';
 import { useRepositoryContext } from '../RepositoryContext.js';
 import { StatusHelper } from '../StatusHelper.js';
@@ -14,9 +19,31 @@ export function useCommitMenu(commit) {
   const { repository, status, run, openDialog, isBusy } = useRepositoryContext();
   const confirmDanger = useConfirmDanger();
   const { savePatch } = usePatchActions();
+  const queryClient = useQueryClient();
+  const { message } = App.useApp();
+  const { data: remoteHosts } = useRemoteHosts(repository.id);
 
   // Each of a mono repo's commits belongs to one member, so these act on that repository.
   if (repository.isMono) return { items: null, checkout: () => {} };
+
+  // Named for the host the commit will most likely be on. Which remote has it is only
+  // worked out on a click, as that asks git about every remote branch.
+  const hosts = remoteHosts?.hosts ?? {};
+  const likelyHost = hosts[remoteHosts?.defaultRemote] ?? Object.values(hosts)[0];
+  const openOnHost = async () => {
+    try {
+      const link = await queryClient.fetchQuery(commitLinkQuery(repository.id, commit.hash));
+      if (!link) {
+        message.info('No remote here is on GitHub, GitLab or Bitbucket');
+      } else if (!link.pushed) {
+        message.info(`${commit.shortHash} is not on ${link.remote} yet. Push it to see it on ${link.hostName}.`);
+      } else {
+        LinkHelper.openExternal(link.url);
+      }
+    } catch (error) {
+      message.error(error.message);
+    }
+  };
 
   const blocked = StatusHelper.isBlocked(status, isBusy);
   const isHead = CommitHelper.isHead(commit);
@@ -108,6 +135,12 @@ export function useCommitMenu(commit) {
       label: 'Save as patch…',
       onClick: () => savePatch({ source: 'commit', hash }),
     },
+    ...(likelyHost
+      ? [
+          { type: 'divider' },
+          { key: 'open-on-host', label: `Open on ${likelyHost.name}`, onClick: openOnHost },
+        ]
+      : []),
   ];
 
   return { items, checkout };

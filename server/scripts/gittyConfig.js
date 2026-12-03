@@ -13,7 +13,7 @@ const REMOTE_CACHE_MS = 60_000;
 const MAX_REMOTE_BYTES = 1024 * 1024;
 
 /** Shells a `command` can ask for. Without one, it runs in the system shell. */
-export const SHELLS = ['bash', 'sh', 'powershell', 'pwsh', 'cmd'];
+export const SHELLS = ['bash', 'sh', 'zsh', 'powershell', 'pwsh', 'cmd'];
 
 const remoteCache = new Map();
 

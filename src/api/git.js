@@ -16,6 +16,9 @@ export const gitApi = {
       { path, originalPath, fullFile, ignoreWhitespace },
       options,
     ),
+  /** Its web page, as `{ url, hostName, remote, pushed }`, or null off any known host. */
+  getCommitLink: (id, hash, options) =>
+    http.get(route(id, `/commits/${hash}/link`), undefined, options),
   getRemotes: (id, options) => http.get(route(id, '/remotes'), undefined, options),
   getLastCommit: (id) => http.get(route(id, '/last-commit')),
   getPullRequests: (id, options) => http.get(route(id, '/pull-requests'), undefined, options),
@@ -110,7 +113,10 @@ export const gitApi = {
     http.post(route(id, '/resolve-conflict'), { path, content, side, remove }),
   /** Puts a resolved file back in conflict, while its merge is still under way. */
   unresolveConflict: (id, { path }) => http.post(route(id, '/unresolve-conflict'), { path }),
+  /** Resolves `{ backup }`, which restoreFiles takes to put the files back. */
   discard: (id, { paths }) => http.post(route(id, '/discard'), { paths }),
+  /** Takes back a discard, from the backup it resolved with. */
+  restoreFiles: (id, { files }) => http.post(route(id, '/restore-files'), { files }),
   discardAll: (id) => http.post(route(id, '/discard-all')),
   /** `kind` is "file", "folder" or "extension". */
   ignore: (id, { paths, kind }) => http.post(route(id, '/ignore'), { paths, kind }),
