@@ -4,6 +4,7 @@
   top: var(--space-2);
   right: var(--space-4);
   z-index: 2;
+  max-width: calc(100% - 2 * var(--space-4));
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -14,8 +15,15 @@
   box-shadow: var(--shadow-popup);
 }
 
+/* Both fields give way in a narrow history, so the bar stays inside it. */
 .input {
-  width: 260px;
+  flex: 0 1 260px;
+  min-width: 96px;
+}
+
+.date {
+  flex: 0 1 156px;
+  min-width: 112px;
 }
 
 .count {

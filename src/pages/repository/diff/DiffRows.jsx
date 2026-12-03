@@ -42,7 +42,7 @@ function lineClickProps(line, { onToggle, onStage, stageLabel, blockedReason }) 
   return {
     role: 'button',
     tabIndex: 0,
-    title: `Click to ${stageLabel.toLowerCase()} this line. Shift- or Ctrl-click to pick several.`,
+    title: `Click to ${stageLabel.toLowerCase()} this line. Shift- or Ctrl-click to pick several, or right-click for more.`,
     'aria-label': `${stageLabel} ${line.kind} line ${line.newNumber ?? line.oldNumber}`,
     // Read by DiffContent, to show this line's buttons while it is pointed at or focused.
     'data-line-id': line.id,
@@ -154,6 +154,8 @@ export const LineRow = memo(function LineRow({ line, selected, active, actions }
         selected && styles.selected,
         clickProps.onClick && styles.stageable,
       )}
+      // Read by DiffContent, to know which line a right-click is on.
+      data-menu-line={line.id}
       {...clickProps}
     >
       <span className={styles.number}>{line.oldNumber}</span>
@@ -176,6 +178,7 @@ function SplitSide({ line, number, selected, active, actions }) {
         selected && styles.selected,
         clickProps.onClick && styles.stageable,
       )}
+      data-menu-line={line.id}
       {...clickProps}
     >
       <span className={styles.number}>{number}</span>
