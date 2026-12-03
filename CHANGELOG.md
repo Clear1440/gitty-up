@@ -6,6 +6,8 @@ version's section.
 
 ## Unreleased
 
+## 0.4.3 - 2026-12-03
+
 ### Added
 
 - **Switch the git profile of many repositories at once.** Select repositories on the
