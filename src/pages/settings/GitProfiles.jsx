@@ -16,7 +16,7 @@ import styles from './GitProfiles.module.css';
 import pageStyles from './SettingsPage.module.css';
 
 const FORMAT_OPTIONS = [
-  { value: '', label: 'Global config’s format' },
+  { value: '', label: 'Global’s format' },
   { value: 'openpgp', label: 'GPG (openpgp)' },
   { value: 'ssh', label: 'SSH' },
   { value: 'x509', label: 'X.509 (S/MIME)' },
