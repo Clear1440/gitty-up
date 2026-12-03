@@ -43,7 +43,7 @@ export function profileChoiceItems(profiles, selectedKey) {
       icon: <ProfileIcon icon={GlobalOutlined} />,
       label: (
         <ProfileItem
-          name="Global config"
+          name="Global"
           detail="Whatever your global git config says"
           isCurrent={selectedKey === GLOBAL_PROFILE_KEY}
         />

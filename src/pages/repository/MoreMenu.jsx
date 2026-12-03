@@ -57,7 +57,7 @@ export function MoreMenu() {
 
   const active = profiles.find(({ id }) => id === current?.profileId);
   // A profile deleted while this repository was on it still marks the config until rewritten.
-  const profileName = current?.mixed ? 'Mixed profiles' : (active?.name ?? 'Global config');
+  const profileName = current?.mixed ? 'Mixed profiles' : (active?.name ?? 'Global');
   const selectedKey = current?.mixed ? null : (current?.profileId ?? GLOBAL_PROFILE_KEY);
 
   const profileIcon = () => {
