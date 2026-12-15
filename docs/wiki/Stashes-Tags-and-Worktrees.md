@@ -1,0 +1,38 @@
+## Stashes
+
+A stash sets your uncommitted changes aside, so you can switch branches with a clean folder and come
+back to them later.
+
+- **Stash** in the action bar takes every change. A message is optional, and helps you recognize it.
+  To stash only some files, pick them in **Uncommitted changes** and right-click.
+- **Pop** brings back the latest stash and removes it from the list.
+
+Stashes are listed in the sidebar and drawn in the history where they were made. Click one to see
+what it holds.
+
+A stash's menu has **Apply and keep stash**, **Pop (apply and remove)**, **Save as patch…** and
+**Delete…**.
+
+## Tags
+
+A tag names a commit for good, usually a release. Right-click a commit and choose **Create tag…**.
+With a message it is an annotated tag, which records who made it and when. A checkbox pushes it to the
+remote straight away.
+
+Tags are in the sidebar and on labels in the history. Right-click one to check it out, push it, copy
+its name or delete it. Deleting asks first, and offers to delete it from the remote too if it is
+there.
+
+## Worktrees
+
+A worktree is another folder with its own checkout of the same repository, so you can have two
+branches open at once without stashing or cloning again.
+
+Choose **New worktree…** in the sidebar, or **Check out in a new worktree…** in a branch's menu.
+
+Each worktree opens in a tab of its own. Git checks a branch out in one worktree at a time, so a
+branch already taken shows a tree, and double-clicking it opens its worktree.
+
+A worktree's menu in the sidebar opens it, copies its path, locks it or removes it. Removing deletes
+the folder, but its branch and commits stay. Locking keeps git from clearing away a worktree whose
+folder is out of reach, such as one on a drive that isn't plugged in.

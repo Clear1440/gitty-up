@@ -7,7 +7,9 @@ import { AsyncHelper } from '../utils/AsyncHelper.js';
 import { FileSystemHelper } from '../utils/FileSystemHelper.js';
 import { HashHelper } from '../utils/HashHelper.js';
 import { TextHelper } from '../utils/TextHelper.js';
+import { FindByHash, FindByTime } from './commitPosition.js';
 import { GitRefHelper } from './GitRefHelper.js';
+import { GraphLanes } from './graphLanes.js';
 import {
   BRANCH_FORMAT,
   CHECKOUT_FORMAT,
@@ -34,7 +36,13 @@ import {
   describeRemoteHost,
   listPullRequests,
 } from './pullRequests.js';
-import { GIT_CONCURRENCY, NETWORK_TIMEOUT_MS, runGit, runGitOnPaths } from './runGit.js';
+import {
+  GIT_CONCURRENCY,
+  NETWORK_TIMEOUT_MS,
+  runGit,
+  runGitOnPaths,
+  streamGit,
+} from './runGit.js';
 
 const OPERATION_MARKERS = [
   { operation: 'rebase', marker: 'rebase-merge' },
@@ -480,35 +488,106 @@ export async function getBranches(repoPath) {
 }
 
 /**
- * Lists commits, newest first, always with children before their parents, which the
- * client's git tree relies on. `allBranches` walks every branch and tag instead of `ref`,
+ * What makes git log walk one history in one order, so a commit's place in it is the same
+ * whatever is read about it. `allBranches` walks every branch and tag instead of `ref`,
  * and `revisions` walks exactly those. They go in over stdin, as there can be hundreds.
+ */
+function historyWalk({ ref = 'HEAD', allBranches = false, revisions }) {
+  assertRef(ref);
+  const walk = allBranches ? ['--branches', '--remotes', '--tags', 'HEAD'] : [ref];
+  return {
+    args: (...flags) => ['log', '--date-order', ...flags, ...(revisions ? ['--stdin'] : walk), '--'],
+    input: revisions?.join('\n'),
+  };
+}
+
+/**
+ * Lists commits, newest first, always with children before their parents, which the
+ * client's git tree relies on. See historyWalk for which ones.
  */
 export async function getCommits(
   repoPath,
-  { ref = 'HEAD', allBranches = false, revisions, limit = 100, skip = 0 } = {},
+  { ref, allBranches, revisions, limit = 100, skip = 0 } = {},
 ) {
-  assertRef(ref);
+  const { args, input } = historyWalk({ ref, allBranches, revisions });
   // A repository with no commits yet has no history, and git log would fail on it.
   if (!(await refExists(repoPath, 'HEAD'))) return [];
-  const walk = allBranches ? ['--branches', '--remotes', '--tags', 'HEAD'] : [ref];
   const [output, remotes] = await Promise.all([
-    runGit(
-      repoPath,
-      [
-        'log',
-        '--date-order',
-        ...COMMIT_LOG_FLAGS,
-        `--max-count=${limit}`,
-        `--skip=${skip}`,
-        ...(revisions ? ['--stdin'] : walk),
-        '--',
-      ],
-      { input: revisions?.join('\n') },
-    ),
+    runGit(repoPath, args(...COMMIT_LOG_FLAGS, `--max-count=${limit}`, `--skip=${skip}`), {
+      input,
+    }),
     getRemotes(repoPath),
   ]);
   return parseCommits(output, remotes);
+}
+
+/**
+ * Goes over the same commits as getCommits, in the same order, reading only what places
+ * them. Calls `onCommit({ hash, parents, date }, index)` for each, up to `limit` of them,
+ * until it returns true. Nothing is kept, so this can cover a history of any length.
+ */
+export async function walkHistory(repoPath, { limit, ...history }, onCommit) {
+  const { args, input } = historyWalk(history);
+  if (limit === 0 || !(await refExists(repoPath, 'HEAD'))) return;
+  const flags = ['--format=%H%x00%P%x00%aI', ...(limit ? [`--max-count=${limit}`] : [])];
+  let index = 0;
+  await streamGit(
+    repoPath,
+    args(...flags),
+    (line) => {
+      const [hash, parents, date] = line.split('\0');
+      const isDone = onCommit({ hash, parents: parents ? parents.split(' ') : [], date }, index);
+      index += 1;
+      return isDone;
+    },
+    { input },
+  );
+}
+
+/** Where the git tree stands after the first `skip` commits of a history: see GraphLanes. */
+export async function getGraphLanes(repoPath, { skip = 0, ...history } = {}) {
+  const lanes = new GraphLanes();
+  await walkHistory(repoPath, { ...history, limit: skip }, ({ hash, parents }) => {
+    lanes.pass(hash, parents);
+  });
+  return lanes.toJSON();
+}
+
+/** The commit a branch (main or origin/main) or a tag is on, or null when there is none. */
+export async function resolveLabel(repoPath, { branch, tag }) {
+  const refs = tag
+    ? [GitRefHelper.toTagRef(tag)]
+    : [GitRefHelper.toLocalRef(branch), GitRefHelper.toRemoteRef(branch)];
+  for (const ref of refs) {
+    const output = await runGit(
+      repoPath,
+      ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`],
+      { allowedExitCodes: [0, 1, 128] },
+    );
+    if (output.trim()) return output.trim();
+  }
+  return null;
+}
+
+/**
+ * Finds how far down a history a commit is, without listing what is above it, so the page
+ * can load just the commits around it. Give `time`, in milliseconds, for the last commit
+ * made by then, or a `branch` or `tag` for the one it is on.
+ *
+ * Answers `{ index, hash, reached }`, where `reached` is false when the history has nothing
+ * as old as `time` and this is its oldest commit. Null when there is no such commit.
+ */
+export async function locateCommit(repoPath, { time, branch, tag, ...history } = {}) {
+  let search;
+  if (time !== undefined) {
+    search = new FindByTime(time);
+  } else {
+    const hash = await resolveLabel(repoPath, { branch, tag });
+    if (!hash) return null;
+    search = new FindByHash([hash]);
+  }
+  await walkHistory(repoPath, history, (commit, index) => search.pass(commit, index));
+  return search.result;
 }
 
 export async function getSummary(repoPath) {

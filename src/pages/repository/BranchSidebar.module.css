@@ -35,6 +35,13 @@
   font-weight: var(--font-weight-semibold);
 }
 
+/* No taller than the heading it is in, so every section's heading lines up alike. */
+.sectionAction {
+  height: 20px;
+  margin-block: -2px;
+  color: var(--color-text-muted);
+}
+
 /* A line between local, remote, stashes and worktrees, so each reads as its own block. */
 .body :global(.ant-collapse-item + .ant-collapse-item) {
   border-top: 1px solid var(--color-border);

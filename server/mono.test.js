@@ -339,6 +339,34 @@ describe('history', () => {
     expect([...first, ...second].map(({ hash }) => hash)).toEqual(all.map(({ hash }) => hash));
   });
 
+  it('starts a page anywhere, as the same stretch of the whole', async () => {
+    for (const count of [1, 2, 3]) {
+      await writeAndCommit(mono.api.work, 'a.txt', `${count}\n`, `Api ${count}`);
+      await writeAndCommit(mono.web.work, 'w.txt', `${count}\n`, `Web ${count}`);
+    }
+    const all = await getCommits();
+    for (let skip = 0; skip <= all.length; skip += 1) {
+      expect(await getCommits(`?limit=3&skip=${skip}`)).toEqual(all.slice(skip, skip + 3));
+    }
+  });
+
+  it('finds how far down a commit is among every member', async () => {
+    await writeAndCommit(mono.api.work, 'a.txt', 'a\n', 'Second');
+    const all = await getCommits();
+    const find = async (query) =>
+      (await request('GET', `${mono.route}/commits/position?${query}`)).body;
+
+    expect(await find(`time=${Date.now() + 60_000}`)).toMatchObject({ reached: true });
+    expect(await find('time=0')).toEqual({
+      index: all.length - 1,
+      hash: all.at(-1).hash,
+      reached: false,
+    });
+    const tip = all.findIndex(({ refs }) => refs.some(({ name }) => name === 'main'));
+    expect(await find('branch=main')).toEqual({ index: tip, hash: all[tip].hash, reached: true });
+    expect(await find('branch=nowhere')).toBeNull();
+  });
+
   it('leaves out branches that are not shared', async () => {
     git(mono.api.work, 'switch', '--create', 'api-only');
     await writeAndCommit(mono.api.work, 'a.txt', 'a\n', 'Not shared');

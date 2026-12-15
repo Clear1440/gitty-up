@@ -20,10 +20,14 @@
   min-height: 0;
 }
 
+/* Contained for the same reason as a diff: see .column in DiffView.module.css. */
 .scrollArea {
+  contain: size;
   min-height: 0;
   padding: 0 var(--space-4) var(--space-4);
   overflow: auto;
+  /* VirtualRows keeps the rows in view in place itself, as it adds and removes others. */
+  overflow-anchor: none;
   border-top: 1px solid var(--color-border);
   outline: none;
 }
@@ -45,8 +49,8 @@
 /*
  * One grid holds every column, and the headings and rows inherit it as subgrids,
  * so they all line up. The graph column sizes itself to the widest row's tree and
- * labels until it is resized. The commit message is the one column that takes up the slack, so
- * a dragged edge stays under the cursor. See useResizableSizes for the variables.
+ * labels drawn so far, see holdGraphWidth, until it is resized. The commit message is the
+ * one column that takes up the slack, so a dragged edge stays under the cursor. See useResizableSizes for the variables.
  */
 .table {
   display: grid;
@@ -104,6 +108,11 @@
   white-space: nowrap;
 }
 
+/* Holds the column open for rows scrolled out of view: see holdGraphWidth. */
+.columnHeading[data-graph-heading] {
+  min-width: var(--history-graph, var(--graph-held, 0));
+}
+
 .columnTitle {
   display: block;
   overflow: hidden;
@@ -146,9 +155,14 @@
   list-style: none;
 }
 
-/* A fixed height with no gaps, so the tree's lines run unbroken from row to row. */
+/*
+ * A fixed height with no gaps, so the tree's lines run unbroken from row to row, and
+ * VirtualRows can tell where each row goes without drawing it.
+ */
 .commit {
   height: var(--size-commit-row);
+  /* Scrolling to a row stops short of the headings stuck to the top. */
+  scroll-margin-top: 32px;
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -509,7 +523,23 @@
   transform: translate(-50%, calc(-100% - var(--space-3)));
 }
 
-/* Scrolling near it loads older commits. It keeps its height, so the list never jumps. */
+/* Floats over the list while it starts further down than the newest commit. */
+.floating {
+  position: absolute;
+  bottom: var(--space-4);
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  gap: var(--space-2);
+  transform: translateX(-50%);
+}
+
+.floating :global(.ant-btn) {
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popup);
+}
+
+/* At an end of the list with more to load. It keeps its height, so the list never jumps. */
 .loadMore {
   display: flex;
   align-items: center;

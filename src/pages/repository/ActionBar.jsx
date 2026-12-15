@@ -195,9 +195,31 @@ export function ActionBar() {
     },
   ];
 
+  const branchMenu = [
+    {
+      key: 'create-tag',
+      label: 'Create tag…',
+      title: 'Tags the checked out commit. Right-click any other in the history to tag it.',
+      disabled: !status.headHash,
+      onClick: () =>
+        openDialog('createTag', {
+          hash: status.headHash,
+          shortHash: CommitHelper.shortHash(status.headHash),
+        }),
+    },
+  ];
+
   const pushMenu = [
     { key: 'force', label: 'Force push…', danger: true, onClick: confirmForcePush },
   ];
+
+  const branchAction = {
+    label: 'Branch',
+    hint: 'Create a new branch',
+    icon: <PlusOutlined />,
+    disabled: isBusy,
+    onClick: () => openDialog('createBranch'),
+  };
 
   return (
     <nav className={styles.actionBar} aria-label="Git actions">
@@ -239,13 +261,12 @@ export function ActionBar() {
         count={status.staged.length}
         onClick={openCommitMessage}
       />
-      <ActionButton
-        label="Branch"
-        hint="Create a new branch"
-        icon={<PlusOutlined />}
-        disabled={isBusy}
-        onClick={() => openDialog('createBranch')}
-      />
+      {/* Tags stay with each repository's own tab in a mono repo. */}
+      {repository.isMono ? (
+        <ActionButton {...branchAction} />
+      ) : (
+        <SplitActionButton {...branchAction} menuItems={branchMenu} />
+      )}
       <ActionButton
         label="Merge"
         hint={

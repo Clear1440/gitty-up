@@ -170,15 +170,39 @@ function createGitRouter(settings) {
     );
   });
 
+  /** Which history a request is about. Without a ref, it covers every branch. */
+  const historyOf = ({ query: { ref } }) => ({ ref: ref || undefined, allBranches: !ref });
+
   router.get('/commits', async (request, response) => {
-    const { ref, limit, skip } = request.query;
+    const { limit, skip } = request.query;
     response.json(
       await request.service.getCommits(request.target, {
-        // Without a ref, history covers every branch.
-        ref: ref || undefined,
-        allBranches: !ref,
+        ...historyOf(request),
         limit: ValidationHelper.toCount(limit, DEFAULT_COMMIT_PAGE_SIZE, MAX_COMMIT_PAGE_SIZE),
         skip: ValidationHelper.toCount(skip, 0),
+      }),
+    );
+  });
+
+  // How far down the history a commit is, as `{ index, hash, reached }`, or null. Takes one
+  // of `time`, in milliseconds, `branch` or `tag`.
+  router.get('/commits/position', async (request, response) => {
+    const { time, branch, tag } = request.query;
+    let target;
+    if (time !== undefined) target = { time: ValidationHelper.requireNumber(time, 'time') };
+    else if (tag !== undefined) target = { tag: ValidationHelper.requireString(tag, 'tag') };
+    else target = { branch: ValidationHelper.requireString(branch, 'branch') };
+    response.json(
+      await request.service.locateCommit(request.target, { ...historyOf(request), ...target }),
+    );
+  });
+
+  // Where the git tree stands after `skip` commits, to draw the rows from there on.
+  router.get('/commits/lanes', async (request, response) => {
+    response.json(
+      await request.service.getGraphLanes(request.target, {
+        ...historyOf(request),
+        skip: ValidationHelper.toCount(request.query.skip, 0),
       }),
     );
   });

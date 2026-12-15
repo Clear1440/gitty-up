@@ -1,6 +1,4 @@
 .pane {
-  /* Lets the file list size itself from the pane, from inside the split below. */
-  container-type: size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -63,7 +61,9 @@
 
 /*
  * Hugs a short list until it is resized, up to a third of the pane or ten files and the
- * headings of two sections, whichever is taller. The diff always stays usable.
+ * headings of two sections, whichever is taller. The diff always stays usable. The third is
+ * worked out from the window, less the bars above the pane. Measuring the pane itself, as a
+ * size container, has the whole diff restyled on every key pressed in the commit box.
  */
 .filesArea {
   --ten-files: calc(10 * 31px + 2 * 28px + var(--space-3) + 2 * var(--space-2) + 1px);
@@ -75,7 +75,7 @@
   box-sizing: border-box;
   height: var(--diff-pane-files, auto);
   min-height: 64px;
-  max-height: min(var(--diff-pane-files, max(34cqh, var(--ten-files))), calc(100% - 120px));
+  max-height: min(var(--diff-pane-files, max(34vh - 32px, var(--ten-files))), calc(100% - 120px));
   border-bottom: 1px solid var(--color-border);
 }
 

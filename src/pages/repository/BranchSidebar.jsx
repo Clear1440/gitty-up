@@ -1,4 +1,9 @@
-import { DisconnectOutlined, SearchOutlined, SortAscendingOutlined } from '@ant-design/icons';
+import {
+  DisconnectOutlined,
+  PlusOutlined,
+  SearchOutlined,
+  SortAscendingOutlined,
+} from '@ant-design/icons';
 import { Button, Collapse, Dropdown, Input, Spin } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -14,6 +19,7 @@ import { TextHelper } from '../../utils/TextHelper.js';
 import { useStoredState } from '../../utils/useStoredState.js';
 import { BRANCH_SORTS, buildBranchTree, sortBranches } from './branchTree.js';
 import { BranchTree, useFolderChoices } from './BranchTree.jsx';
+import { CommitHelper } from './CommitHelper.js';
 import { useRepositoryContext } from './RepositoryContext.js';
 import { SpanningBranchList } from './SpanningBranchList.jsx';
 import { StashList } from './StashList.jsx';
@@ -76,6 +82,35 @@ function SortMenu({ sort, onChange }) {
         >
           <Button icon={<SortAscendingOutlined />} aria-label="Sort branches" />
         </Dropdown>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** Tags the checked out commit. Any other is tagged from its own menu in the history. */
+function CreateTagButton({ onOpen }) {
+  const { status, openDialog, isBusy } = useRepositoryContext();
+  const hash = status.headHash;
+  const shortHash = CommitHelper.shortHash(hash);
+  return (
+    <Tooltip title={hash ? `Create a tag on ${shortHash}, the checked out commit` : 'No commit to tag yet'}>
+      {/* The heading would open or close its section on a click, or on Enter and Space. */}
+      <span
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <Button
+          type="text"
+          size="small"
+          className={styles.sectionAction}
+          icon={<PlusOutlined />}
+          aria-label="Create tag"
+          disabled={isBusy || !hash}
+          onClick={() => {
+            onOpen();
+            openDialog('createTag', { hash, shortHash });
+          }}
+        />
       </span>
     </Tooltip>
   );
@@ -171,6 +206,12 @@ export function BranchSidebar({ resizeHandle }) {
             key: 'tags',
             label: `Tags (${tags.length})`,
             children: <TagList tags={tags} filtered={allTags.length > 0} />,
+            // Opens the section too, so that the new tag shows, with its menu to push it.
+            extra: (
+              <CreateTagButton
+                onOpen={() => setOpenSections([...new Set([...openSections, 'tags'])])}
+              />
+            ),
           },
           {
             key: 'worktrees',

@@ -27,6 +27,9 @@ export function CommitSearch({
   canSearchOlder,
   isSearchingOlder,
   onSearchOlder,
+  canSearchNewer,
+  isSearchingNewer,
+  onSearchNewer,
   onSeekDate,
   isSeeking,
 }) {
@@ -103,6 +106,13 @@ export function CommitSearch({
         suffix={isSeeking ? <LoadingOutlined /> : <CalendarOutlined />}
         onChange={(date) => date && onSeekDate(date.valueOf())}
       />
+      {hasQuery && canSearchNewer && (
+        <Tooltip title="Only the commits loaded so far are searched">
+          <Button size="small" loading={isSearchingNewer} onClick={onSearchNewer}>
+            Load newer
+          </Button>
+        </Tooltip>
+      )}
       {hasQuery && canSearchOlder && (
         <Tooltip title="Only the commits loaded so far are searched">
           <Button size="small" loading={isSearchingOlder} onClick={onSearchOlder}>
