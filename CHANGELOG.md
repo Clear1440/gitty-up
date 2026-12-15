@@ -6,6 +6,22 @@ version's section.
 
 ## Unreleased
 
+### Added
+
+- **A message once every conflict is resolved**, saying what is left to do, such as committing
+  the merge.
+
+### Changed
+
+- **The commit box starts with the merge's own message** during a merge or cherry-pick, ready to
+  commit or edit. *Finish merge* uses your edits too. A draft you had already written is kept for
+  the commit after.
+
+### Fixed
+
+- Finishing a merge, cherry-pick or revert no longer leaves git's `# Conflicts:` list of files in
+  the commit message.
+
 ## 0.4.3 - 2026-12-03
 
 ### Added

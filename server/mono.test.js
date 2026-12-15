@@ -552,7 +552,10 @@ describe('branch actions', () => {
     git(mono.web.work, 'switch', 'main');
     await writeAndCommit(mono.web.work, 'readme.txt', 'ours\n', 'Ours');
     expect(() => git(mono.web.work, 'merge', 'other')).toThrow();
-    expect((await getStatus()).operation).toBe('merge');
+    expect(await getStatus()).toMatchObject({
+      operation: 'merge',
+      operationMessage: "Merge branch 'other'",
+    });
 
     expect((await request('POST', `${mono.route}/operation/abort`)).status).toBe(204);
     expect((await getStatus()).operation).toBe(null);

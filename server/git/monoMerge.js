@@ -39,6 +39,9 @@ export function mergeStatuses(branch, results) {
   const statuses = results.map(({ status }) => status);
   const filesIn = (area) =>
     results.flatMap(({ member, status }) => status[area].map(toMonoFile(member)));
+  const operationMessages = new Set(
+    statuses.filter(({ operation }) => operation).map((status) => status.operationMessage),
+  );
   const withHead = results.find(({ status }) => status.headHash);
 
   return {
@@ -54,6 +57,8 @@ export function mergeStatuses(branch, results) {
     unstaged: filesIn('unstaged'),
     conflicted: filesIn('conflicted'),
     operation: statuses.find(({ operation }) => operation)?.operation ?? null,
+    // One message is committed to them all, so it has to suit every one of them.
+    operationMessage: operationMessages.size === 1 ? [...operationMessages][0] : null,
   };
 }
 

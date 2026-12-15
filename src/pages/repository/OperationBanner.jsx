@@ -1,6 +1,7 @@
 import { Alert, Button, Popconfirm, Space } from 'antd';
 import { TextHelper } from '../../utils/TextHelper.js';
 import { useRepositoryContext } from './RepositoryContext.js';
+import { useCommitDraft } from './useCommitDraft.js';
 
 const LABELS = { merge: 'Merge', rebase: 'Rebase', 'cherry-pick': 'Cherry-pick', revert: 'Revert' };
 const CONTINUE_LABELS = {
@@ -12,8 +13,15 @@ const CONTINUE_LABELS = {
 
 /** Appears while a merge, rebase, cherry-pick or revert is paused and waiting on the user. */
 export function OperationBanner() {
-  const { status, run, isBusy } = useRepositoryContext();
+  const { repository, status, run, isBusy } = useRepositoryContext();
+  const [message, , clearMessage] = useCommitDraft(repository.id, status);
   if (!status.operation) return null;
+
+  // Only a message that belongs to the operation, never a draft for some later commit.
+  const ownsMessage = Boolean(status.operationMessage);
+  const finish = async (action, input) => {
+    if ((await run(action, input)) && ownsMessage) clearMessage();
+  };
 
   const label = LABELS[status.operation];
   const conflictCount = status.conflicted.length;
@@ -35,7 +43,7 @@ export function OperationBanner() {
             size="small"
             type="primary"
             disabled={isBusy || conflictCount > 0}
-            onClick={() => run('continueOperation')}
+            onClick={() => finish('continueOperation', ownsMessage ? { message } : undefined)}
           >
             {CONTINUE_LABELS[status.operation]}
           </Button>
@@ -44,7 +52,7 @@ export function OperationBanner() {
             description="Your branch returns to how it was before it started."
             okText="Abort"
             okButtonProps={{ danger: true }}
-            onConfirm={() => run('abortOperation')}
+            onConfirm={() => finish('abortOperation')}
           >
             <Button size="small" disabled={isBusy}>
               Abort

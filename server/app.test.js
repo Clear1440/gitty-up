@@ -1713,6 +1713,39 @@ describe('merging', () => {
     expect(body.operation).toBeNull();
   });
 
+  describe('the message of a conflicted merge', () => {
+    const lastMessage = () => git(repo.work, 'log', '-1', '--format=%B').trim();
+
+    async function mergeAndResolve() {
+      await createConflict();
+      await request('POST', `${repo.api}/merge`, { branch: 'topic' });
+      await request('POST', `${repo.api}/resolve-conflict`, { path: 'readme.txt', content: 'both\n' });
+    }
+
+    it("is offered without git's list of conflicts, until the merge is over", async () => {
+      await mergeAndResolve();
+      const { body: merging } = await request('GET', `${repo.api}/status`);
+      expect(merging).toMatchObject({ conflicted: [], operationMessage: "Merge branch 'topic'" });
+
+      await request('POST', `${repo.api}/operation/abort`, {});
+      const { body: aborted } = await request('GET', `${repo.api}/status`);
+      expect(aborted.operationMessage).toBeNull();
+    });
+
+    it.each(['/commit', '/operation/continue'])('is used by %s when none is given', async (route) => {
+      await mergeAndResolve();
+      expect((await request('POST', `${repo.api}${route}`, { message: '' })).status).toBe(204);
+      expect(lastMessage()).toBe("Merge branch 'topic'");
+    });
+
+    it('can be replaced when finishing the merge', async () => {
+      await mergeAndResolve();
+      await request('POST', `${repo.api}/operation/continue`, { message: 'Bring in topic' });
+      expect(lastMessage()).toBe('Bring in topic');
+      expect(git(repo.work, 'log', '-1', '--format=%P').trim().split(' ')).toHaveLength(2);
+    });
+  });
+
   it('reports rebase conflicts and can abort the rebase', async () => {
     await createConflict();
 
@@ -2663,12 +2696,15 @@ describe('acting on a commit', () => {
     const { status, body } = await post('/cherry-pick', { hash: picked });
     expect(status).toBe(409);
     expect(body.error.code).toBe('CONFLICTS');
-    expect((await request('GET', `${repo.api}/status`)).body.operation).toBe('cherry-pick');
+    expect((await request('GET', `${repo.api}/status`)).body).toMatchObject({
+      operation: 'cherry-pick',
+      operationMessage: 'Topic edit',
+    });
 
     await fs.writeFile(path.join(repo.work, 'readme.txt'), 'both\n');
     git(repo.work, 'add', 'readme.txt');
     expect((await post('/operation/continue')).status).toBe(204);
-    expect(git(repo.work, 'log', '-1', '--format=%s')).toBe('Topic edit');
+    expect(git(repo.work, 'log', '-1', '--format=%B').trim()).toBe('Topic edit');
   });
 
   it('renames a branch, keeping its commits', async () => {
@@ -2768,7 +2804,11 @@ describe('acting on a commit', () => {
     expect((await post('/revert', { hash: reverted, keepMessage: false })).status).toBe(204);
     expect(head()).toBe(reverted);
     expect(git(repo.work, 'status', '--porcelain')).toBe('D  b.txt');
-    expect((await request('GET', `${repo.api}/status`)).body.operation).toBe('revert');
+    // It was left for the user to word, so git's message is not put forward.
+    expect((await request('GET', `${repo.api}/status`)).body).toMatchObject({
+      operation: 'revert',
+      operationMessage: null,
+    });
 
     expect((await post('/commit', { message: 'Take b back out' })).status).toBe(204);
     expect(git(repo.work, 'log', '-1', '--format=%s')).toBe('Take b back out');
