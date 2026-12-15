@@ -117,7 +117,8 @@ export const HunkRow = memo(function HunkRow({
   onDiscard,
 }) {
   return (
-    <div className={clsx(styles.row, styles.hunk)}>
+    // Read by DiffView, to start a file at its first change.
+    <div className={clsx(styles.row, styles.hunk)} data-hunk="">
       <span className={styles.hunkText}>{text}</span>
       {onApply && (
         <span className={styles.hunkActions}>

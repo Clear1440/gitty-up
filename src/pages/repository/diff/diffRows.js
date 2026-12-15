@@ -96,6 +96,23 @@ export function toDiffView(view) {
   };
 }
 
+/** Rows drawn above the first change when a long diff doesn't start from its top. */
+const LEAD_ROWS = 200;
+
+const isChangeRow = ({ type, line, left, right }) =>
+  type === 'hunk' || isChange(line ?? left ?? right);
+
+/**
+ * Which rows to draw of a diff with more than `max`, as `start` up to but not including
+ * `end`. That is the first ones, unless the first change is so far down a whole file that
+ * they would show little or nothing of it. Then they start a little above that change.
+ */
+export function shownRows(rows, max) {
+  const firstChange = rows.length > max ? rows.findIndex(isChangeRow) : 0;
+  const start = firstChange > max / 2 ? Math.max(firstChange - LEAD_ROWS, 0) : 0;
+  return { start, end: Math.min(start + max, rows.length) };
+}
+
 function bodyRows(lines, changed, layout) {
   if (layout !== 'split') return lines.map(lineRow);
   return changed ? pairChanges(lines) : lines.map((line) => pairRow(line, line));

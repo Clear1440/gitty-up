@@ -1,13 +1,18 @@
 import { notifyManager } from '@tanstack/react-query';
 
+/** How many pages an infinite query holds, and the param of its first, if it has any. */
+function loadedPages({ state: { data } }) {
+  return { pageCount: Math.max(data?.pages.length ?? 1, 1), start: data?.pageParams[0] };
+}
+
 /** The data an infinite query would hold after refetching as many pages as it has now. */
 async function fetchInfinite(query, fetchPage) {
   const { initialPageParam, getNextPageParam } = query.options;
-  const pageCount = Math.max(query.state.data?.pages.length ?? 1, 1);
+  const { pageCount, start } = loadedPages(query);
   const pages = [];
   const pageParams = [];
 
-  let pageParam = initialPageParam;
+  let pageParam = start ?? initialPageParam;
   for (let index = 0; index < pageCount; index += 1) {
     const page = await fetchPage(pageParam);
     pages.push(page);
@@ -20,8 +25,8 @@ async function fetchInfinite(query, fetchPage) {
 
 /**
  * Runs a query's own fetch without putting the result in the cache. An infinite query
- * whose `meta.readPages(pageCount, { signal })` is set rereads its pages through that
- * instead, as the commit history does to read many pages in one request.
+ * whose `meta.readPages({ pageCount, start, signal })` is set rereads its pages through that
+ * instead, `start` being the param of the first, as the commit history does to read many pages in one request.
  */
 function fetchFresh(queryClient, query) {
   const { queryFn } = query.options;
@@ -40,7 +45,7 @@ function fetchFresh(queryClient, query) {
   if (!isInfinite) return fetchPage(undefined);
   const readPages = query.meta?.readPages;
   if (typeof readPages !== 'function') return fetchInfinite(query, fetchPage);
-  return readPages(Math.max(query.state.data?.pages.length ?? 1, 1), { signal });
+  return readPages({ ...loadedPages(query), signal });
 }
 
 /**

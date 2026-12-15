@@ -2290,6 +2290,56 @@ describe('history across branches', () => {
     expect(main.map((commit) => commit.subject)).toEqual(['Main work', 'Initial commit']);
   });
 
+  it('finds how far down a commit is, by date, branch or tag', async () => {
+    const commitAt = async (file, date) => {
+      await fs.writeFile(path.join(repo.work, file), file);
+      git(repo.work, 'add', '--all');
+      execFileSync('git', ['commit', '-m', file, '--date', date], {
+        cwd: repo.work,
+        env: { ...process.env, GIT_COMMITTER_DATE: date },
+      });
+    };
+    git(repo.work, 'switch', '--orphan', 'old');
+    await commitAt('one', '2010-01-01T12:00:00Z');
+    git(repo.work, 'tag', 'v1');
+    await commitAt('two', '2012-01-01T12:00:00Z');
+    git(repo.work, 'update-ref', 'refs/remotes/origin/two', 'HEAD');
+    await commitAt('three', '2014-01-01T12:00:00Z');
+
+    const { body: commits } = await request('GET', `${repo.api}/commits`);
+    expect(commits.map(({ subject }) => subject)).toEqual([
+      'Initial commit',
+      'three',
+      'two',
+      'one',
+    ]);
+    const find = async (query) =>
+      (await request('GET', `${repo.api}/commits/position?${new URLSearchParams(query)}`)).body;
+    const placeOf = (index, reached = true) => ({ index, hash: commits[index].hash, reached });
+
+    expect(await find({ time: Date.parse('2013-06-01') })).toEqual(placeOf(2));
+    expect(await find({ time: Date.parse('2001-01-01') })).toEqual(placeOf(3, false));
+    expect(await find({ time: Date.parse('1965-01-01') })).toEqual(placeOf(3, false));
+    expect(await find({ branch: 'old' })).toEqual(placeOf(1));
+    expect(await find({ branch: 'origin/two' })).toEqual(placeOf(2));
+    expect(await find({ tag: 'v1' })).toEqual(placeOf(3));
+    expect(await find({ tag: 'nowhere' })).toBeNull();
+    // Counted within the history asked about.
+    expect(await find({ ref: 'old', tag: 'v1' })).toEqual({ ...placeOf(3), index: 2 });
+    expect(await find({ ref: 'main', tag: 'v1' })).toBeNull();
+
+    const lanes = async (skip) =>
+      (await request('GET', `${repo.api}/commits/lanes?skip=${skip}`)).body;
+    expect(await lanes(0)).toEqual({ lanes: [], colorsUsed: 0 });
+    expect(await lanes(2)).toEqual({ lanes: [{ hash: commits[2].hash, color: 1 }], colorsUsed: 2 });
+  });
+
+  it('refuses to look for a commit without saying which', async () => {
+    const position = `${repo.api}/commits/position`;
+    expect((await request('GET', position)).status).toBe(400);
+    expect((await request('GET', `${position}?time=soon`)).status).toBe(400);
+  });
+
   it('leaves stashes out of the history', async () => {
     await fs.writeFile(path.join(repo.work, 'wip.txt'), 'wip\n');
     await request('POST', `${repo.api}/stash`, { message: 'hidden' });

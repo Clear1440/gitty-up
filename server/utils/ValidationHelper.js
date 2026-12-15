@@ -50,6 +50,13 @@ export class ValidationHelper {
     return lines;
   }
 
+  /** A number from a query string, which may be negative. */
+  static requireNumber(value, name) {
+    const number = typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+    if (!Number.isFinite(number)) throw ApiError.badRequest(`"${name}" must be a number.`);
+    return number;
+  }
+
   /** A whole number from a query string, at most `max`, or `fallback` when it isn't one. */
   static toCount(value, fallback, max = Number.MAX_SAFE_INTEGER) {
     const count = Number.parseInt(value, 10);

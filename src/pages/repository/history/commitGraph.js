@@ -1,3 +1,5 @@
+import { UNCOMMITTED } from '../../../paths.js';
+
 /** How many colors the tree cycles through: --color-graph-1 and up, from themes.js. */
 export const GRAPH_COLOR_COUNT = 6;
 
@@ -7,6 +9,9 @@ const MERGE_SUBJECTS = [
   /^Merge (?:remote-tracking )?branch '([^']+)'/,
   /^Merge pull request #\d+ from [^/\s]+\/(\S+)/,
 ];
+
+/** A stash or the uncommitted changes, drawn in the tree without being part of the history. */
+const isAside = ({ hash, stash }) => Boolean(stash) || hash === UNCOMMITTED;
 
 function firstFreeLane(lanes) {
   const index = lanes.findIndex((lane) => !lane);
@@ -44,6 +49,13 @@ const isTrunk = (track) => TRUNK_BRANCH.test(track.name);
  *
  * Commits must list children before their parents.
  *
+ * `above` is where the tree stands when they start partway down the history, as GraphLanes
+ * on the server works it out: `{ lanes, colorsUsed }`. With it, the rows come out just as
+ * they would have with everything above them laid out too, so loading newer commits leaves
+ * the rows below as they are. It only knows the history's own commits, so nothing else may
+ * change the columns or colors of the rows after it: see isAside. The rules for lanes here
+ * are the ones GraphLanes follows, and have to change along with it.
+ *
  * Each row has a `column`, a `color`, and `segments` to draw:
  * - `through`: a lane passing straight down the whole row
  * - `top`: the lane arriving at this row's commit
@@ -54,14 +66,18 @@ const isTrunk = (track) => TRUNK_BRANCH.test(track.name);
  * by the first ref or merge message found along it, and is shared by every segment on
  * it, which lets a name found further down reach the rows above.
  */
-export function layoutCommitGraph(commits) {
-  const lanes = [];
-  let colorsUsed = 0;
+export function layoutCommitGraph(commits, above = { lanes: [], colorsUsed: 0 }) {
+  const lanes = above.lanes.map(
+    (lane) => lane && { ...lane, color: lane.color % GRAPH_COLOR_COUNT, track: { name: null } },
+  );
+  let { colorsUsed } = above;
   let columnCount = 0;
 
+  const peekColor = () => colorsUsed % GRAPH_COLOR_COUNT;
   const nextColor = () => {
+    const color = peekColor();
     colorsUsed += 1;
-    return (colorsUsed - 1) % GRAPH_COLOR_COUNT;
+    return color;
   };
 
   const rows = commits.map((commit) => {
@@ -69,7 +85,12 @@ export function layoutCommitGraph(commits) {
     const isBranchTip = column === -1;
     if (isBranchTip) {
       column = firstFreeLane(lanes);
-      lanes[column] = { hash: commit.hash, color: nextColor(), track: { name: null } };
+      // Where a lane already leads to its commit, a stash only borrows a color. Otherwise
+      // it takes the lane and color its commit would have, and the commit carries them on.
+      const isBorrowing =
+        isAside(commit) && lanes.some((lane) => lane?.hash === commit.parents[0]);
+      const color = isBorrowing ? peekColor() : nextColor();
+      lanes[column] = { hash: commit.hash, color, track: { name: null } };
     }
     const { color, track } = lanes[column];
     track.name ??= branchAt(commit);

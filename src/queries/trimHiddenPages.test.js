@@ -44,6 +44,16 @@ describe('trimHiddenPages', () => {
     expect(queryClient.getQueryData(KEY)).toEqual({ pages: [['a']], pageParams: [0] });
   });
 
+  it('lets go of a query that starts partway down its list', async () => {
+    queryClient.setQueryData(KEY, { pages: [['e']], pageParams: [4] });
+    const hide = show();
+
+    hide();
+    await nextTurn();
+
+    expect(queryClient.getQueryData(KEY)).toBeUndefined();
+  });
+
   it('leaves a query that is shown again before the trim runs', async () => {
     queryClient.setQueryData(KEY, THREE_PAGES);
 
