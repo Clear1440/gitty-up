@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRows, parseDiff, selectableIds, toDiffView } from './diffRows.js';
+import { buildRows, parseDiff, selectableIds, shownRows, toDiffView } from './diffRows.js';
 
 const DIFF = [
   'diff --git a/file.txt b/file.txt',
@@ -114,5 +114,41 @@ describe('buildRows', () => {
       const keys = buildRows(hunks, view).map((row) => row.key);
       expect(new Set(keys).size).toBe(keys.length);
     }
+  });
+});
+
+describe('shownRows', () => {
+  /** A whole file of `length` lines with one line added after `before` of them. */
+  const fileWith = (before, length) => {
+    const context = (count) => Array.from({ length: count }, () => ' same');
+    const lines = [...context(before), '+new', ...context(length - before - 1)];
+    return buildRows(parseDiff(['@@ -1 +1 @@', ...lines].join('\n')), {
+      context: 'full',
+      layout: 'inline',
+    });
+  };
+
+  it('shows everything when it fits', () => {
+    const rows = fileWith(900, 950);
+    expect(shownRows(rows, 1_000)).toEqual({ start: 0, end: rows.length });
+  });
+
+  it('shows the first rows of a longer diff', () => {
+    expect(shownRows(fileWith(10, 5_000), 1_000)).toEqual({ start: 0, end: 1_000 });
+  });
+
+  it('starts near the first change when that is further down', () => {
+    const { start, end } = shownRows(fileWith(4_000, 9_000), 1_000);
+    expect(end - start).toBe(1_000);
+    expect(start).toBeGreaterThan(3_500);
+    expect(start).toBeLessThan(4_000);
+  });
+
+  it('shows the first rows when nothing changed', () => {
+    const rows = buildRows(parseDiff(['@@ -1 +1 @@', ...Array(50).fill(' same')].join('\n')), {
+      context: 'full',
+      layout: 'split',
+    });
+    expect(shownRows(rows, 20)).toEqual({ start: 0, end: 20 });
   });
 });

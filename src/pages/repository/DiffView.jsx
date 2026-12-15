@@ -1,5 +1,5 @@
 import { Alert, Button, Empty, Spin } from 'antd';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDiff } from '../../queries/git.js';
 import { ListHelper } from '../../utils/ListHelper.js';
 import { SetHelper } from '../../utils/SetHelper.js';
@@ -11,6 +11,21 @@ import styles from './DiffView.module.css';
 
 const NO_SELECTION = new Set();
 
+/** Lines left in view above the first change, to see where in the file it is. */
+const LINES_ABOVE = 3;
+
+/** Scrolls to the topmost hunk. Where that heads the diff, this is its very top. */
+function scrollToFirstHunk(scroller) {
+  const hunk = scroller.querySelector('[data-hunk]');
+  if (!hunk) {
+    scroller.scrollTop = 0;
+    return;
+  }
+  const top = hunk.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  const lineHeight = hunk.nextElementSibling?.offsetHeight ?? 0;
+  scroller.scrollTop += top - LINES_ABOVE * lineHeight;
+}
+
 export function DiffView({ file }) {
   const { repository, run, isBusy } = useRepositoryContext();
   const { view, changeView, fullFile, ignoreWhitespace } = useDiffViewMode();
@@ -19,6 +34,14 @@ export function DiffView({ file }) {
 
   const hunks = useMemo(() => parseDiff(data?.diff ?? ''), [data]);
   const orderedIds = useMemo(() => selectableIds(hunks), [hunks]);
+
+  // A file opens at its first change, which with the whole file on show can be far down it.
+  // Staging some of it changes the diff, but must leave the view where the user had it.
+  const scrollerRef = useRef(null);
+  const isLoaded = data !== undefined;
+  useLayoutEffect(() => {
+    if (isLoaded) scrollToFirstHunk(scrollerRef.current);
+  }, [isLoaded, file?.path, file?.staged, fullFile]);
 
   // Tied to one exact diff, since line ids mean nothing in any other. None can be made
   // while whitespace is ignored, as that diff's lines don't match the file.
@@ -118,7 +141,9 @@ export function DiffView({ file }) {
           )}
         </div>
       )}
-      <div className={styles.scroller}>{renderContent()}</div>
+      <div ref={scrollerRef} className={styles.scroller}>
+        {renderContent()}
+      </div>
     </div>
   );
 }

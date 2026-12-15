@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-query';
 import { gitApi } from '../api';
 import { cancellable } from './cancellable.js';
-import { readPages, splitIntoPages } from './pages.js';
+import { pagesAround, readPages } from './pages.js';
 import { queryKeys } from './queryKeys.js';
 
 const COMMIT_PAGE_SIZE = 100;
@@ -39,56 +39,105 @@ export const stashesQuery = (repositoryId) =>
     queryFn: cancellable(({ signal }) => gitApi.getStashes(repositoryId, { signal })),
   });
 
+/** Where the git tree stands above the newest commit: nowhere yet. */
+const NO_LANES = { lanes: [], colorsUsed: 0 };
+
+const readLanes = (repositoryId, ref, skip, options) =>
+  skip === 0 ? NO_LANES : gitApi.getGraphLanes(repositoryId, { ref, skip }, options);
+
 /**
- * One page per fetch. `ref` is a branch, or undefined for every branch. `meta.readPages`
- * rereads the pages loaded so far in a few large requests rather than one per page:
- * see refreshTogether.
+ * Reads `pageCount` pages of history from offset `start` on, in a few large requests rather
+ * than one per page. The first gets the `lanes` the git tree goes on from.
+ */
+async function readHistory(repositoryId, ref, { start = 0, pageCount, signal }) {
+  const [{ pages, pageParams }, lanes] = await Promise.all([
+    readPages(
+      ({ limit, skip }) => gitApi.getCommits(repositoryId, { ref, limit, skip }, { signal }),
+      { start, pageCount, pageSize: COMMIT_PAGE_SIZE, maxPerRequest: MAX_COMMITS_PER_REQUEST },
+    ),
+    readLanes(repositoryId, ref, start, { signal }),
+  ]);
+  // The history can have become shorter than that, as after a reset or a deleted branch.
+  if (start > 0 && pages[0].length === 0) {
+    return readHistory(repositoryId, ref, { pageCount: 1, signal });
+  }
+  return {
+    pages: pages.map((commits, index) => (index === 0 ? { commits, lanes } : { commits })),
+    pageParams,
+  };
+}
+
+/**
+ * One page per fetch, as `{ commits, lanes }`. `ref` is a branch, or undefined for every
+ * branch. The pages loaded are always one unbroken stretch, though it need not start at the
+ * newest commit: see loadCommitsAround. Only the first page needs `lanes`, so reading older
+ * ones leaves them out. `meta.readPages` rereads all of them together: see refreshTogether.
  */
 export const commitsQuery = (repositoryId, ref) =>
   infiniteQueryOptions({
     queryKey: queryKeys.commits(repositoryId, ref),
-    queryFn: cancellable(({ pageParam, signal }) =>
-      gitApi.getCommits(
-        repositoryId,
-        { ref, limit: COMMIT_PAGE_SIZE, skip: pageParam },
-        { signal },
-      ),
-    ),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.length < COMMIT_PAGE_SIZE ? undefined : allPages.length * COMMIT_PAGE_SIZE,
-    meta: {
-      readPages: (pageCount, { signal }) =>
-        readPages(
-          ({ limit, skip }) => gitApi.getCommits(repositoryId, { ref, limit, skip }, { signal }),
-          { pageCount, pageSize: COMMIT_PAGE_SIZE, maxPerRequest: MAX_COMMITS_PER_REQUEST },
+    queryFn: cancellable(async ({ pageParam, signal, client }) => {
+      const loaded = client.getQueryData(queryKeys.commits(repositoryId, ref));
+      const isOlder = loaded !== undefined && pageParam > loaded.pageParams[0];
+      const [commits, lanes] = await Promise.all([
+        gitApi.getCommits(
+          repositoryId,
+          { ref, limit: COMMIT_PAGE_SIZE, skip: pageParam },
+          { signal },
         ),
+        isOlder ? undefined : readLanes(repositoryId, ref, pageParam, { signal }),
+      ]);
+      return { commits, lanes };
+    }),
+    initialPageParam: 0,
+    getNextPageParam: ({ commits }, _pages, skip) =>
+      commits.length < COMMIT_PAGE_SIZE ? undefined : skip + COMMIT_PAGE_SIZE,
+    getPreviousPageParam: (_page, _pages, skip) =>
+      skip > 0 ? Math.max(skip - COMMIT_PAGE_SIZE, 0) : undefined,
+    meta: {
+      readPages: (pages) => readHistory(repositoryId, ref, pages),
     },
   });
 
-/**
- * Loads older history into the cached list until `isDone(commits)` says it has what it
- * needs, history runs out, or `max` commits are loaded. Reads up to
- * MAX_COMMITS_PER_REQUEST at a time, rather than a page per request as scrolling does.
- * Resolves with every commit loaded and whether that is the whole history.
- */
-export async function loadCommitsUntil(queryClient, repositoryId, ref, isDone, { max }) {
+/** Puts another stretch of the history on show, in place of the one there now. */
+async function showHistory(queryClient, repositoryId, ref, stretch) {
   const { queryKey } = commitsQuery(repositoryId, ref);
+  const data = await readHistory(repositoryId, ref, stretch);
   // A page still loading would land on top of these, and drop them.
   await queryClient.cancelQueries({ queryKey, exact: true });
-  const data = queryClient.getQueryData(queryKey);
-  let commits = data?.pages.flat() ?? [];
-  let isComplete = Boolean(data) && data.pages.at(-1).length < COMMIT_PAGE_SIZE;
+  stretch.signal?.throwIfAborted();
+  queryClient.setQueryData(queryKey, data);
+  return data;
+}
 
-  while (!isDone(commits) && !isComplete && commits.length < max) {
-    // Whole pages, so each one still starts where scrolling would ask for it.
-    const limit = Math.min(MAX_COMMITS_PER_REQUEST, max - commits.length);
-    const batch = await gitApi.getCommits(repositoryId, { ref, limit, skip: commits.length });
-    commits = [...commits, ...batch];
-    isComplete = batch.length < limit;
-    queryClient.setQueryData(queryKey, splitIntoPages(commits, COMMIT_PAGE_SIZE));
+/**
+ * Finds a commit and loads the history around it, unless it is loaded already. However far
+ * back it is, this loads only a few pages, and the list goes on from there both ways as it
+ * is scrolled. `target` is `{ time }`, `{ branch }` or `{ tag }`.
+ *
+ * Resolves with what gitApi.locateCommit found: `{ index, hash, reached }`, or null.
+ */
+export async function loadCommitsAround(queryClient, repositoryId, ref, target, { signal } = {}) {
+  const position = await gitApi.locateCommit(repositoryId, { ref, ...target }, { signal });
+  if (!position) return null;
+
+  const loaded = queryClient.getQueryData(queryKeys.commits(repositoryId, ref));
+  const isLoaded = loaded?.pages.some(({ commits }) =>
+    commits.some(({ hash }) => hash === position.hash),
+  );
+  if (!isLoaded) {
+    await showHistory(queryClient, repositoryId, ref, {
+      ...pagesAround(position.index, COMMIT_PAGE_SIZE),
+      signal,
+    });
   }
-  return { commits, isComplete };
+  return position;
+}
+
+/** Goes back to the newest commits from further down, resolving with the first one's hash. */
+export async function loadNewestCommits(queryClient, repositoryId, ref) {
+  const { pages } = await showHistory(queryClient, repositoryId, ref, { pageCount: 1 });
+  return pages[0].commits[0]?.hash;
 }
 
 /**
@@ -110,11 +159,18 @@ export function useRemotes(repositoryId) {
   });
 }
 
+/** Out here so that it keeps its identity, as React Query runs it again whenever that changes. */
+const selectHistory = ({ pages }) => ({
+  commits: pages.flatMap(({ commits }) => commits),
+  lanes: pages[0].lanes ?? NO_LANES,
+});
+
+/**
+ * The stretch of history loaded, as `data.commits`, and where the git tree stands at its
+ * top, as `data.lanes`. There are newer commits above it while `hasPreviousPage`.
+ */
 export function useCommits(repositoryId, ref) {
-  return useInfiniteQuery({
-    ...commitsQuery(repositoryId, ref),
-    select: (data) => data.pages.flat(),
-  });
+  return useInfiniteQuery({ ...commitsQuery(repositoryId, ref), select: selectHistory });
 }
 
 export function useCommitDetails(repositoryId, hash) {

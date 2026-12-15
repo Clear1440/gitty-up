@@ -7,6 +7,7 @@ import {
   InboxOutlined,
   LaptopOutlined,
   PullRequestOutlined,
+  VerticalAlignTopOutlined,
 } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Avatar, Button, Empty, Result, Spin, Tag } from 'antd';
@@ -20,12 +21,14 @@ import { TreeIcon } from '../../components/TreeIcon.jsx';
 import { useResizableSizes } from '../../components/useResizableSizes.js';
 import { StashSelection, UNCOMMITTED, paths } from '../../paths.js';
 import {
-  loadCommitsUntil,
+  loadCommitsAround,
+  loadNewestCommits,
   useBranches,
   useCommits,
   usePullRequests,
   useStashes,
 } from '../../queries/git.js';
+import { CssTokenHelper } from '../../styles/CssTokenHelper.js';
 import { KeyboardHelper } from '../../utils/KeyboardHelper.js';
 import { TextHelper } from '../../utils/TextHelper.js';
 import { useTimeStyle } from '../../utils/useTimeStyle.js';
@@ -35,7 +38,7 @@ import { layoutCommitGraph } from './history/commitGraph.js';
 import { CommitGraphCell, labelOffset } from './history/CommitGraphCell.jsx';
 import { CommitPane } from './history/CommitPane.jsx';
 import { CommitSearch } from './history/CommitSearch.jsx';
-import { findCommitAt, findMatches, reachesBackTo } from './history/commitSearch.js';
+import { findMatches } from './history/commitSearch.js';
 import { GraphTooltipArea } from './history/GraphTooltipArea.jsx';
 import {
   arrangeLabels,
@@ -50,6 +53,7 @@ import { StashPane } from './history/StashPane.jsx';
 import { interleaveStashes } from './history/stashRows.js';
 import { useCommitMenu } from './history/useCommitMenu.js';
 import { RepositoryTag } from './RepositoryTag.jsx';
+import { VirtualRows } from './history/VirtualRows.jsx';
 import { WorkingTreePane } from './history/WorkingTreePane.jsx';
 import { useRepositoryContext } from './RepositoryContext.js';
 import { StatusHelper } from './StatusHelper.js';
@@ -67,21 +71,24 @@ const COLUMN_LIMITS = {
 
 const PANE_LIMITS = { width: { min: 280, max: 1400 } };
 
-// How far back to page through history for a branch, before leaving it to the user.
-const MAX_COMMITS_SEARCHED = 2_000;
+const ROW_HEIGHT = CssTokenHelper.readPixels('--size-commit-row');
 
 /**
- * How far back going to a date may load history. Every commit loaded is drawn, so this
- * stops short of a list too long to scroll smoothly.
+ * Keeps the tree's column as wide as it has been so far. It fits the widest tree and labels
+ * drawn, and only the rows near the view are, so it would otherwise change width as others
+ * scroll in and out. A width the user dragged is left alone.
  */
-const MAX_COMMITS_SOUGHT = 5_000;
+function holdGraphWidth(list) {
+  const table = list.closest('[data-commit-table]');
+  if (table.style.getPropertyValue('--history-graph')) return;
+  const { width } = table.querySelector('[data-graph-heading]').getBoundingClientRect();
+  const held = Number.parseFloat(table.style.getPropertyValue('--graph-held')) || 0;
+  if (width > held) table.style.setProperty('--graph-held', `${width}px`);
+}
 
-/** How far below the view older commits start loading, so scrolling rarely meets the end. */
-const LOAD_AHEAD_PX = 800;
-
-function ColumnHeading({ title, label = title, handle, hint, onClick }) {
+function ColumnHeading({ title, label = title, handle, hint, onClick, ...props }) {
   return (
-    <div className={styles.columnHeading}>
+    <div className={styles.columnHeading} {...props}>
       {onClick ? (
         <button
           type="button"
@@ -110,7 +117,7 @@ function ColumnHeadings({ handleFor }) {
   const [timeStyle, toggleTimeStyle] = useTimeStyle();
   return (
     <div className={styles.columnHeadings}>
-      <ColumnHeading title="Branch" handle={handleFor('graph')} />
+      <ColumnHeading title="Branch" handle={handleFor('graph')} data-graph-heading="" />
       <ColumnHeading title="Author" handle={handleFor('author')} />
       <ColumnHeading title="Commit message" />
       <ColumnHeading
@@ -174,7 +181,7 @@ function useOtherWorktree(group) {
   return branch && !branch.isCurrent ? branch.worktreePath : null;
 }
 
-function RefTag({ group, pullRequest, focusRequest, onSelect }) {
+function RefTag({ group, pullRequest, focusRequest, onFocusShown, onSelect }) {
   const isBranch = group.type !== 'tag';
   const worktreePath = useOtherWorktree(group);
   return (
@@ -182,6 +189,7 @@ function RefTag({ group, pullRequest, focusRequest, onSelect }) {
       <Tag
         key={focusRequest}
         className={clsx(REF_TAG_STYLES[group.type], focusRequest && styles.focusPulse)}
+        onAnimationEnd={focusRequest ? () => onFocusShown(focusRequest) : undefined}
         title={
           isBranch
             ? [describeRefGroup(group), worktreePath && `Checked out in ${worktreePath}`]
@@ -347,6 +355,7 @@ function CommitRow({
   pullRequests,
   onSelect,
   onSelectBranch,
+  onFocusShown,
   searchState,
 }) {
   const groups = groupRefs(commit.refs);
@@ -380,6 +389,7 @@ function CommitRow({
                 focusRequest={
                   focus && groupHasBranch(group, focus.branch) ? focus.request : undefined
                 }
+                onFocusShown={onFocusShown}
                 onSelect={(branch) => onSelectBranch(branch, commit.hash)}
               />
             )}
@@ -413,6 +423,28 @@ function CommitRow({
   );
 }
 
+/** Sits at an end of the list with more to load, whether or not it is loading just now. */
+function LoadingMore({ what, isLoading, isError, onRetry }) {
+  return (
+    <div className={styles.loadMore} aria-live="polite">
+      {isLoading && (
+        <>
+          <Spin size="small" />
+          Loading {what} commits…
+        </>
+      )}
+      {isError && !isLoading && (
+        <>
+          Could not load {what} commits.
+          <Button size="small" onClick={onRetry}>
+            Try again
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function HistoryPage() {
   const { repository, status } = useRepositoryContext();
   const allBranchesLabel = repository.isMono ? 'All shared branches' : 'All branches';
@@ -420,14 +452,19 @@ export function HistoryPage() {
   const ref = searchParams.get('ref') ?? undefined;
   const selectedHash = searchParams.get('commit');
   const {
-    data: commits,
+    data: history,
     error,
     isPending,
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
     fetchNextPage,
+    hasPreviousPage,
+    isFetchingPreviousPage,
+    isFetchPreviousPageError,
+    fetchPreviousPage,
   } = useCommits(repository.id, ref);
+  const commits = history?.commits;
   const { data: pullRequestList } = usePullRequests(repository.id);
   const { data: stashes = [] } = useStashes(repository.id);
   const selectedStash = StashSelection.toHash(selectedHash);
@@ -445,37 +482,29 @@ export function HistoryPage() {
     ? findBranchTip(commits ?? [], focusedBranch)
     : focusedTag && findTagCommit(commits ?? [], focusedTag);
   const focusedHash = focusedCommit?.hash;
-  // Pages load newest first, so a quiet branch can be further back than what is showing.
-  const isSearching =
-    Boolean(focusedName) &&
-    !focusedHash &&
-    hasNextPage &&
-    (commits?.length ?? 0) < MAX_COMMITS_SEARCHED;
   const fileCount = StatusHelper.countChangedFiles(status);
   // Work in progress sits on the checked out branch, so other branches' histories omit it.
-  // A paused merge counts even with no files left, as it still has to be committed.
+  // A paused merge counts even with no files left, as it still has to be committed. The row
+  // goes above the newest commit, so it waits while the list starts further down.
   const showUncommitted =
-    (fileCount > 0 || Boolean(status.operation)) && (!ref || ref === status.branch);
+    (fileCount > 0 || Boolean(status.operation)) &&
+    (!ref || ref === status.branch) &&
+    !hasPreviousPage;
   const { branch: currentBranch, headHash } = status;
   const entries = useMemo(() => interleaveStashes(commits ?? [], stashes), [commits, stashes]);
-  const graph = useMemo(
-    () =>
-      layoutCommitGraph([
-        ...(showUncommitted ? [uncommittedCommit(currentBranch, headHash)] : []),
-        ...entries,
-      ]),
+  /** Every row of the list: the commits, with stashes and uncommitted changes among them. */
+  const rows = useMemo(
+    () => (showUncommitted ? [uncommittedCommit(currentBranch, headHash), ...entries] : entries),
     [entries, showUncommitted, currentBranch, headHash],
   );
-  const graphRowOffset = showUncommitted ? 1 : 0;
+  const lanesAbove = history?.lanes;
+  const graph = useMemo(() => layoutCommitGraph(rows, lanesAbove), [rows, lanesAbove]);
+  const listRef = useRef(null);
   const tableRef = useRef(null);
   const { style, handleFor } = useResizableSizes(tableRef, 'history', COLUMN_LIMITS);
   const [timeStyle] = useTimeStyle();
   const layoutRef = useRef(null);
   const pane = useResizableSizes(layoutRef, 'commit-pane', PANE_LIMITS);
-
-  useEffect(() => {
-    if (isSearching && !isFetchingNextPage) fetchNextPage();
-  }, [isSearching, isFetchingNextPage, fetchNextPage]);
 
   // Ctrl+F (Cmd+F) searches the commits loaded here. `focusRequest` refocuses an open box.
   const [search, setSearch] = useState({ open: false, query: '', current: 0, focusRequest: 0 });
@@ -509,59 +538,44 @@ export function HistoryPage() {
   }, []);
 
   useEffect(() => {
-    if (!currentMatchHash) return;
-    const row = tableRef.current?.querySelector(`[data-hash="${currentMatchHash}"]`);
-    row?.scrollIntoView({ block: 'center' });
+    if (currentMatchHash) listRef.current?.reveal(currentMatchHash);
   }, [currentMatchHash, search.focusRequest]);
 
-  // Going to a date opens the commit made last by then, loading older history to reach it.
+  // Going to a date opens the commit made last by then, with the history around it.
   const queryClient = useQueryClient();
   const { message } = App.useApp();
   const [isSeeking, setIsSeeking] = useState(false);
-  /** A row to scroll to once it is on screen, as one just loaded may not be yet. */
-  const pendingScrollRef = useRef(null);
-  useEffect(() => {
-    const hash = pendingScrollRef.current;
-    const row = hash && tableRef.current?.querySelector(`[data-hash="${hash}"]`);
-    if (!row) return;
-    pendingScrollRef.current = null;
-    row.scrollIntoView({ block: 'center' });
-    row.querySelector('button[aria-pressed]')?.focus({ preventScroll: true });
-  });
-
   const seekDate = async (time) => {
     setIsSeeking(true);
     try {
-      const { commits: loaded, isComplete } = await loadCommitsUntil(
-        queryClient,
-        repository.id,
-        ref,
-        (list) => reachesBackTo(list, time),
-        { max: MAX_COMMITS_SOUGHT },
-      );
-      const when = new Date(time).toLocaleString(undefined, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      });
-      let target = findCommitAt(loaded, time);
-      if (!target) {
-        // Nothing that old: the oldest commit loaded is as near as it gets.
-        target = loaded.at(-1);
-        if (target) {
-          message.info(
-            isComplete
-              ? `History starts after ${when}, so this is its first commit`
-              : `Went back ${TextHelper.countOf(loaded.length, 'commit')} without reaching ${when}`,
-          );
-        }
+      const found = await loadCommitsAround(queryClient, repository.id, ref, { time });
+      if (!found) return;
+      if (!found.reached) {
+        const when = new Date(time).toLocaleString(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        });
+        message.info(`History starts after ${when}, so this is its first commit`);
       }
-      if (!target) return;
-      pendingScrollRef.current = target.hash;
-      openCommit(target.hash);
+      listRef.current?.reveal(found.hash, { focus: true });
+      openCommit(found.hash);
     } catch (seekError) {
-      message.error(`Could not load older commits: ${seekError.message}`);
+      message.error(`Could not go to that date: ${seekError.message}`);
     } finally {
       setIsSeeking(false);
+    }
+  };
+
+  const [isReturning, setIsReturning] = useState(false);
+  const showNewest = async () => {
+    setIsReturning(true);
+    try {
+      const newest = await loadNewestCommits(queryClient, repository.id, ref);
+      if (newest) listRef.current?.reveal(newest);
+    } catch (newestError) {
+      message.error(`Could not load the newest commits: ${newestError.message}`);
+    } finally {
+      setIsReturning(false);
     }
   };
 
@@ -575,10 +589,42 @@ export function HistoryPage() {
 
   useEffect(() => {
     // Only on request, so opening a commit never jumps the list back to the branch.
-    if (!focusedHash || !focusRequest) return;
-    const row = tableRef.current?.querySelector(`[data-hash="${focusedHash}"]`);
-    row?.scrollIntoView({ block: 'center' });
+    if (focusedHash && focusRequest) listRef.current?.reveal(focusedHash);
   }, [focusedHash, focusRequest]);
+
+  // A branch picked in the sidebar can be anywhere in the history. One that isn't loaded is
+  // looked up, once, and the list goes there.
+  const [lookup, setLookup] = useState({ request: null, isMissing: false });
+  const isLookedUp = lookup.request === focusRequest;
+  const isFinding =
+    Boolean(focusedName && focusRequest) && !focusedHash && !isLookedUp && !isPending && !error;
+  const findFocused = useEffectEvent(async (signal) => {
+    const target = focusedBranch ? { branch: focusedBranch } : { tag: focusedTag };
+    let isMissing = false;
+    try {
+      if (!focusedHash) {
+        const found = await loadCommitsAround(queryClient, repository.id, ref, target, { signal });
+        signal.throwIfAborted();
+        // Before the list draws what was loaded, or its top would be in view and load more.
+        if (found) listRef.current?.reveal(found.hash);
+        isMissing = !found;
+      }
+    } catch (findError) {
+      if (!signal.aborted) message.error(`Could not find ${focusedName}: ${findError.message}`);
+    }
+    return { request: focusRequest, isMissing };
+  });
+  useEffect(() => {
+    if (!focusedName || !focusRequest || isPending) return undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    findFocused(signal).then((found) => !signal.aborted && setLookup(found));
+    return () => controller.abort();
+  }, [repository.id, focusedName, focusRequest, isPending]);
+
+  // A focused branch's label pulses once, though its row is drawn afresh each time it
+  // scrolls back into view.
+  const [shownFocus, setShownFocus] = useState(null);
 
   /** Opens a commit or the uncommitted changes, or closes it if it was already open. */
   const toggleCommit = (hash) => {
@@ -614,47 +660,34 @@ export function HistoryPage() {
     if (!inList && event.target !== document.body) return;
     if (document.querySelector('.ant-modal') || event.target.closest?.('[role="menu"]')) return;
 
-    const hashes = [...(showUncommitted ? [UNCOMMITTED] : []), ...entries.map(({ hash }) => hash)];
-    if (hashes.length === 0) return;
+    if (rows.length === 0) return;
     event.preventDefault();
-    const index = hashes.indexOf(selectedHash);
-    const nextIndex = index === -1 ? 0 : index + step;
-    if (nextIndex >= hashes.length && hasNextPage && !isFetchingNextPage) fetchNextPage();
-    const nextHash = hashes[Math.min(Math.max(nextIndex, 0), hashes.length - 1)];
-    if (nextHash === selectedHash) return;
+    const index = rows.findIndex(({ hash }) => hash === selectedHash);
+    // With nothing open, or a commit that isn't loaded here, this starts from what is in view.
+    const nextHash =
+      index === -1
+        ? listRef.current?.firstVisibleHash()
+        : rows[Math.min(Math.max(index + step, 0), rows.length - 1)].hash;
+    if (!nextHash || nextHash === selectedHash) return;
 
     openCommit(nextHash);
-    const row = tableRef.current?.querySelector(`[data-hash="${nextHash}"]`);
-    row?.scrollIntoView({ block: 'nearest' });
-    row?.querySelector('button[aria-pressed]')?.focus({ preventScroll: true });
+    listRef.current?.reveal(nextHash, { block: 'nearest', focus: true });
   });
   useEffect(() => {
     window.addEventListener('keydown', stepThroughCommits);
     return () => window.removeEventListener('keydown', stepThroughCommits);
   }, []);
 
-  // Older commits load as the end of the list scrolls near, rather than on a button. A
-  // failed page waits for its Try again button, so it isn't asked for over and over.
-  const loadMoreRef = useRef(null);
-  const loadOlder = useEffectEvent(() => {
-    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) fetchNextPage();
-  });
-  const loadedCount = commits?.length ?? 0;
-  useEffect(() => {
-    const marker = loadMoreRef.current;
-    const root = scrollAreaRef.current;
-    if (!marker || !root || isFetchingNextPage) return undefined;
-    // Watching afresh after each page reports at once whether the end is still in view,
-    // as it is when a page doesn't fill the screen, so the next one loads too.
-    const observer = new IntersectionObserver(
-      (records) => {
-        if (records.some((record) => record.isIntersecting)) loadOlder();
-      },
-      { root, rootMargin: `0px 0px ${LOAD_AHEAD_PX}px 0px` },
-    );
-    observer.observe(marker);
-    return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, loadedCount]);
+  // More commits load as either end of the list scrolls near, rather than on a button. One
+  // page at a time, as starting another would call the first off. A failed page waits for
+  // its Try again button, so it isn't asked for over and over.
+  const isLoadingMore =
+    isFetchingNextPage || isFetchingPreviousPage || isSeeking || isReturning || isFinding;
+  const loadMore = ({ start, end }) => {
+    if (isLoadingMore) return;
+    if (start && hasPreviousPage && !isFetchPreviousPageError) fetchPreviousPage();
+    else if (end && hasNextPage && !isFetchNextPageError) fetchNextPage();
+  };
 
   /** Picks a branch from a commit's labels, as the sidebar would, and opens that commit. */
   const selectBranch = (branch, hash) => {
@@ -688,9 +721,37 @@ export function HistoryPage() {
     );
   }
   // A first commit is still to be made from here, so changes keep an empty history open.
-  if (commits.length === 0 && !showUncommitted && !selectedHash) {
+  if (commits.length === 0 && !hasPreviousPage && !showUncommitted && !selectedHash) {
     return <Empty className="centered" description="No commits yet" />;
   }
+
+  const renderRow = (index) => {
+    const row = rows[index];
+    const shared = {
+      graphRow: graph.rows[index],
+      columnCount: graph.columnCount,
+      selected: row.hash === selectedHash,
+      onSelect: toggleCommit,
+      searchState: searchStateOf(row.hash),
+    };
+    if (row.hash === UNCOMMITTED) {
+      return <UncommittedRow key={row.hash} fileCount={fileCount} {...shared} />;
+    }
+    if (row.stash) return <StashRow key={row.hash} entry={row} {...shared} />;
+    const isPulsing = row.hash === focusedHash && focusRequest && focusRequest !== shownFocus;
+    return (
+      <CommitRow
+        key={row.hash}
+        commit={row}
+        focus={isPulsing ? { branch: focusedBranch, request: focusRequest } : undefined}
+        selectedBranch={focusedBranch}
+        pullRequests={pullRequests}
+        onSelectBranch={selectBranch}
+        onFocusShown={setShownFocus}
+        {...shared}
+      />
+    );
+  };
 
   const paneHandle = <ResizeHandle label="Resize details" {...pane.handleFor('width', 'left')} />;
 
@@ -713,93 +774,90 @@ export function HistoryPage() {
             canSearchOlder={hasNextPage}
             isSearchingOlder={isFetchingNextPage}
             onSearchOlder={() => fetchNextPage()}
+            canSearchNewer={hasPreviousPage}
+            isSearchingNewer={isFetchingPreviousPage}
+            onSearchNewer={() => fetchPreviousPage()}
             onSeekDate={seekDate}
             isSeeking={isSeeking}
           />
         )}
         {/* Takes focus from clicks on rows, so arrow keys go on from the row clicked. */}
-        <div ref={scrollAreaRef} className={styles.scrollArea} tabIndex={-1}>
+        <div
+          // Another history starts from its own top.
+          key={`${repository.id} ${ref ?? ''}`}
+          ref={scrollAreaRef}
+          className={styles.scrollArea}
+          tabIndex={-1}
+          data-scroll-area=""
+        >
           <header className={styles.header}>
             <h2 className={styles.heading}>{ref ?? allBranchesLabel}</h2>
             {ref && showAllBranches}
-            {focusedName && !focusedHash && !isSearching && !isFetchingNextPage && (
+            {focusedName && !focusedHash && isLookedUp && lookup.isMissing && (
               <>
-                <span className={styles.focusNote}>
-                  {focusedName} is not in the commits loaded here.
-                </span>
+                <span className={styles.focusNote}>{focusedName} is not in this history.</span>
                 <Link to={paths.history(repository.id, focusedName)}>
                   <Button size="small">{focusedTag ? 'Show only this tag' : 'Show only this branch'}</Button>
                 </Link>
               </>
             )}
           </header>
+          {hasPreviousPage && (
+            <LoadingMore
+              what="newer"
+              isLoading={isFetchingPreviousPage}
+              isError={isFetchPreviousPageError}
+              onRetry={() => fetchPreviousPage()}
+            />
+          )}
           <div
             ref={tableRef}
             className={clsx(styles.table, timeStyle === 'absolute' && styles.withDates)}
             style={style}
+            data-commit-table=""
           >
             <ColumnHeadings handleFor={handleFor} />
             <GraphTooltipArea>
-              <ol className={styles.list}>
-                {showUncommitted && (
-                  <UncommittedRow
-                    graphRow={graph.rows[0]}
-                    columnCount={graph.columnCount}
-                    fileCount={fileCount}
-                    selected={selectedHash === UNCOMMITTED}
-                    onSelect={toggleCommit}
-                    searchState={searchStateOf(UNCOMMITTED)}
-                  />
-                )}
-                {entries.map((commit, index) =>
-                  commit.stash ? (
-                    <StashRow
-                      key={commit.hash}
-                      entry={commit}
-                      graphRow={graph.rows[index + graphRowOffset]}
-                      columnCount={graph.columnCount}
-                      selected={commit.hash === selectedHash}
-                      onSelect={toggleCommit}
-                      searchState={searchStateOf(commit.hash)}
-                    />
-                  ) : (
-                    <CommitRow
-                      key={commit.hash}
-                      commit={commit}
-                      graphRow={graph.rows[index + graphRowOffset]}
-                      columnCount={graph.columnCount}
-                      selected={commit.hash === selectedHash}
-                      focus={
-                        commit.hash === focusedHash && focusRequest
-                          ? { branch: focusedBranch, request: focusRequest }
-                          : undefined
-                      }
-                      selectedBranch={focusedBranch}
-                      pullRequests={pullRequests}
-                      onSelect={toggleCommit}
-                      onSelectBranch={selectBranch}
-                      searchState={searchStateOf(commit.hash)}
-                    />
-                  ),
-                )}
-              </ol>
+              <VirtualRows
+                ref={listRef}
+                className={styles.list}
+                items={rows}
+                rowHeight={ROW_HEIGHT}
+                renderRow={renderRow}
+                isStart={!hasPreviousPage}
+                isLoading={isLoadingMore}
+                onNearEnd={loadMore}
+                onDraw={holdGraphWidth}
+              />
             </GraphTooltipArea>
           </div>
           {hasNextPage && (
-            <div ref={loadMoreRef} className={styles.loadMore} aria-live="polite">
-              {isFetchNextPageError ? (
-                <>
-                  Could not load older commits.
-                  <Button size="small" onClick={() => fetchNextPage()}>
-                    Try again
-                  </Button>
-                </>
-              ) : (
-                isFetchingNextPage && <Spin size="small" aria-label="Loading older commits" />
-              )}
-            </div>
+            <LoadingMore
+              what="older"
+              isLoading={isFetchingNextPage}
+              isError={isFetchNextPageError}
+              onRetry={() => fetchNextPage()}
+            />
           )}
         </div>
+        {(hasPreviousPage || isFinding) && (
+          <div className={styles.floating} aria-live="polite">
+            {isFinding ? (
+              <Button shape="round" loading>
+                Finding {focusedName}…
+              </Button>
+            ) : (
+              <Button
+                shape="round"
+                icon={<VerticalAlignTopOutlined />}
+                loading={isReturning}
+                onClick={showNewest}
+              >
+                Newest commits
+              </Button>
+            )}
+          </div>
+        )}
       </div>
       {selectedHash === UNCOMMITTED && (
         <WorkingTreePane onClose={() => toggleCommit(UNCOMMITTED)} resizeHandle={paneHandle} />

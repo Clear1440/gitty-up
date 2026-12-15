@@ -5,6 +5,9 @@
  * return to the tab refetched and redrew all of them, so switching tabs grew slower the
  * further back each history had been read.
  *
+ * A query whose first page isn't the list's first, as after going to a date far back, is
+ * let go altogether, so coming back starts from the newest again.
+ *
  * Returns a function that stops watching.
  */
 export function trimHiddenPages(queryClient) {
@@ -21,7 +24,12 @@ function trimToFirstPage(queryClient, query) {
   const { data, fetchStatus } = query.state;
   const isStillCached = queryClient.getQueryCache().get(query.queryHash) === query;
   if (!isStillCached || query.getObserversCount() > 0 || fetchStatus !== 'idle') return;
-  if (!Array.isArray(data?.pages) || data.pages.length <= 1) return;
+  if (!Array.isArray(data?.pages)) return;
+  if (data.pageParams[0] !== query.options.initialPageParam) {
+    queryClient.removeQueries({ queryKey: query.queryKey, exact: true });
+    return;
+  }
+  if (data.pages.length <= 1) return;
   const { dataUpdatedAt, isInvalidated } = query.state;
   // Fewer pages, not newer ones: it is as stale as before, and refetches when it would have.
   queryClient.setQueryData(
