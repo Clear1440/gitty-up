@@ -6,6 +6,18 @@ version's section.
 
 ## Unreleased
 
+### Changed
+
+- **Creating a tag is easier to find.** The **+** on the sidebar's Tags heading, and **Create
+  tag…** in the menu beside **Branch** in the toolbar, tag the checked out commit. As before,
+  right-click any other commit in the history to tag it, tick the box in the dialog to push the
+  tag straight away, or push it later from the tag's own menu.
+
+### Fixed
+
+- **Typing a commit message no longer lags** beside a large diff or a long history. Each key
+  pressed had every line of the diff, and every commit loaded, laid out again.
+
 ## 0.4.3 - 2026-12-03
 
 ### Added

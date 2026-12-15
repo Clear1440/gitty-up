@@ -1,4 +1,10 @@
+/*
+ * Its size never depends on the diff, and saying so matters. Otherwise any change beside
+ * it, down to a letter typed in the commit box, has the browser lay out every line of the
+ * diff twice over, without its scrollbar and then with it.
+ */
 .column {
+  contain: size;
   display: flex;
   flex: 1;
   flex-direction: column;
