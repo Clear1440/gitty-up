@@ -505,7 +505,9 @@ function createGitRouter(settings) {
     service.rebase(target, { branch: ValidationHelper.requireString(branch, 'branch') }),
   );
   action(router, '/operation/abort', (service, target) => service.abortOperation(target));
-  action(router, '/operation/continue', (service, target) => service.continueOperation(target));
+  action(router, '/operation/continue', (service, target, { message }) =>
+    service.continueOperation(target, { message }),
+  );
 
   // Working tree
   action(router, '/stage', (service, target, { paths }) =>

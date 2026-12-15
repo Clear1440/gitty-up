@@ -720,8 +720,10 @@ export async function abortOperation(mono) {
   await forEachMember(await membersInOperation(mono), ({ path }) => git.abortOperation(path));
 }
 
-export async function continueOperation(mono) {
-  await forEachMember(await membersInOperation(mono), ({ path }) => git.continueOperation(path));
+export async function continueOperation(mono, { message } = {}) {
+  await forEachMember(await membersInOperation(mono), ({ path }) =>
+    git.continueOperation(path, { message }),
+  );
 }
 
 export async function stage(mono, { paths } = {}) {

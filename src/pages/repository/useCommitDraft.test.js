@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { addToDraft } from './useCommitDraft.js';
+import { addToDraft, operationMessageOf } from './useCommitDraft.js';
+
+describe('operationMessageOf', () => {
+  const merging = { headHash: 'abc', operationMessage: "Merge branch 'topic'" };
+  const edit = { headHash: 'abc', original: "Merge branch 'topic'", text: 'Bring in topic' };
+
+  it("starts as git's message", () => {
+    expect(operationMessageOf(merging, null)).toBe("Merge branch 'topic'");
+  });
+
+  it('keeps what the user made of it, even nothing at all', () => {
+    expect(operationMessageOf(merging, edit)).toBe('Bring in topic');
+    expect(operationMessageOf(merging, { ...edit, text: '' })).toBe('');
+  });
+
+  it('ignores an edit left over from another merge', () => {
+    expect(operationMessageOf({ ...merging, headHash: 'def' }, edit)).toBe("Merge branch 'topic'");
+    expect(operationMessageOf({ ...merging, operationMessage: 'Other' }, edit)).toBe('Other');
+  });
+});
 
 describe('addToDraft', () => {
   it('uses the message alone when there is no draft', () => {
