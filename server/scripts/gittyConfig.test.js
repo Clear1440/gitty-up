@@ -140,6 +140,25 @@ describe('loadGittyConfig', () => {
     ]);
   });
 
+  it('shows the terminal for each script unless it says not to', async () => {
+    await write(path.join(repo, '.gitty'), {
+      scripts: [
+        { name: 'Default', command: 'a' },
+        { name: 'Shown', command: 'b', terminal: true },
+        { name: 'Quiet', command: 'c', terminal: false },
+        { name: 'Odd', command: 'd', terminal: 'no' },
+      ],
+    });
+    const { scripts, errors } = await loadGittyConfig(repo);
+
+    expect(scripts.map(describeScript).map(({ name, terminal }) => [name, terminal])).toEqual([
+      ['Default', true],
+      ['Shown', true],
+      ['Quiet', false],
+    ]);
+    expect(errors).toEqual([expect.stringContaining('"terminal" must be true or false')]);
+  });
+
   it('reads terminal commands with a shell, as one line or several', async () => {
     await write(path.join(repo, '.gitty'), {
       scripts: [

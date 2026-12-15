@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ApiError } from '../errors.js';
 import { runGit } from '../git/runGit.js';
 import { FileSystemHelper } from '../utils/FileSystemHelper.js';
+import { repositoryEnv } from './repositoryEnv.js';
 import { fillArgs, fillCommand, resolveParams } from './scriptParams.js';
 import { loadShellEnv } from './shellEnv.js';
 
@@ -338,14 +339,11 @@ export async function startScript(repoPath, script, paramInput) {
     const setup = script.setup ? await setupLauncher(script.setup) : null;
     if (setup) launchers.push(setup);
 
+    const [shellEnv, repoEnv] = await Promise.all([loadShellEnv(), repositoryEnv(repoPath)]);
+    const gittyEnv = { ...repoEnv, GITTY_SCRIPT_NAME: script.name };
     // What a new terminal would have, so tools set up in the shell profile are found.
-    const env = {
-      ...(await loadShellEnv()),
-      ...paramEnv,
-      GITTY_REPO_PATH: repoPath,
-      GITTY_SCRIPT_NAME: script.name,
-    };
-    if (setup) await launchWithSetup(run, setup, launcher, env);
+    const env = { ...shellEnv, ...paramEnv, ...gittyEnv };
+    if (setup) await launchWithSetup(run, setup, launcher, env, gittyEnv);
     else await launch(run, launcher, env);
   } catch (error) {
     await cleanup();
@@ -412,20 +410,20 @@ async function launch(run, launcher, env) {
 
 /**
  * The environment a setup saved, as the script should get it: without what only the
- * setup's last line needed, and with the run's own variables kept as they were.
+ * setup's last line needed, and with `gittyEnv`, the run's own variables, as they were.
  */
-async function readSetupEnv(file, env) {
+async function readSetupEnv(file, env, gittyEnv) {
   const saved = JSON.parse(await fs.readFile(file, 'utf8'));
   delete saved[SETUP_ENV_FILE];
   if (!Object.hasOwn(env, 'ELECTRON_RUN_AS_NODE')) delete saved.ELECTRON_RUN_AS_NODE;
-  return { ...saved, GITTY_REPO_PATH: env.GITTY_REPO_PATH, GITTY_SCRIPT_NAME: env.GITTY_SCRIPT_NAME };
+  return { ...saved, ...gittyEnv };
 }
 
 /**
  * Starts the setup, resolving once it is going. When it succeeds, the script starts with
  * the environment it left. When it fails or is stopped, the run ends there.
  */
-async function launchWithSetup(run, setup, launcher, env) {
+async function launchWithSetup(run, setup, launcher, env, gittyEnv) {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'gitty-setup-'));
   const removeFolder = () => fs.rm(folder, { recursive: true, force: true }).catch(() => {});
   const envFile = path.join(folder, 'env.json');
@@ -451,7 +449,7 @@ async function launchWithSetup(run, setup, launcher, env) {
       }
       let scriptEnv;
       try {
-        scriptEnv = await readSetupEnv(envFile, env);
+        scriptEnv = await readSetupEnv(envFile, env, gittyEnv);
       } catch {
         run.append('\nSetup ended without handing over its environment, so the script did not run.\n');
         run.finish(1);

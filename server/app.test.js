@@ -3103,6 +3103,56 @@ describe('scripts from .gitty', () => {
     expect((await run('Bare')).output.trim()).toBe('bare:undefined');
   });
 
+  it('tells scripts the branch, in several forms, and the commit', async () => {
+    await fs.writeFile(
+      path.join(repo.work, 'show.js'),
+      [
+        'const keys = Object.keys(process.env).filter((key) => /^GITTY_(BRANCH|COMMIT|REPO)_/.test(key));',
+        'console.log(JSON.stringify(Object.fromEntries(keys.map((key) => [key, process.env[key]]))));',
+      ].join('\n'),
+    );
+    await fs.writeFile(
+      path.join(repo.work, '.gitty'),
+      JSON.stringify({
+        scripts: [
+          { name: 'File', path: 'show.js' },
+          { name: 'Bash', shell: 'bash', command: 'echo "$GITTY_BRANCH_NAME $GITTY_BRANCH_NAME_HYPHENS"' },
+        ],
+      }),
+    );
+    const run = async (name) =>
+      (await request('POST', `${repo.api}/scripts/run`, { name })).body.output.trim();
+
+    git(repo.work, 'switch', '-c', 'feature/Add_login');
+    // A tag of the same name makes the branch's short name ambiguous to git.
+    git(repo.work, 'tag', 'feature/Add_login');
+    const common = {
+      GITTY_REPO_PATH: expect.any(String),
+      GITTY_REPO_NAME: path.basename(repo.work),
+      GITTY_COMMIT_HASH: git(repo.work, 'rev-parse', 'HEAD'),
+      GITTY_COMMIT_SHORT_HASH: git(repo.work, 'rev-parse', '--short', 'HEAD'),
+    };
+    expect(JSON.parse(await run('File'))).toEqual({
+      ...common,
+      GITTY_BRANCH_NAME: 'feature/Add_login',
+      GITTY_BRANCH_NAME_HYPHENS: 'feature-Add-login',
+      GITTY_BRANCH_NAME_HYPHENS_LOWER: 'feature-add-login',
+      GITTY_BRANCH_NAME_UNDERSCORES: 'feature_Add_login',
+      GITTY_BRANCH_NAME_UNDERSCORES_LOWER: 'feature_add_login',
+    });
+    expect(await run('Bash')).toBe('feature/Add_login feature-Add-login');
+
+    git(repo.work, 'switch', '--detach');
+    expect(JSON.parse(await run('File'))).toEqual({
+      ...common,
+      GITTY_BRANCH_NAME: '',
+      GITTY_BRANCH_NAME_HYPHENS: '',
+      GITTY_BRANCH_NAME_HYPHENS_LOWER: '',
+      GITTY_BRANCH_NAME_UNDERSCORES: '',
+      GITTY_BRANCH_NAME_UNDERSCORES_LOWER: '',
+    });
+  });
+
   it('does not run the script when its setup fails', async () => {
     await fs.writeFile(
       path.join(repo.work, '.gitty'),

@@ -16,6 +16,12 @@ version's section.
   through the changes with the arrows above and below.
 - **A message once every conflict is resolved**, saying what is left to do, such as committing
   the merge.
+- **Scripts know the branch they run on.** `GITTY_BRANCH_NAME` is in their environment, along with
+  forms that use hyphens or underscores for everything but letters and digits, in lowercase too,
+  for naming things like folders and Docker tags. The commit and the repository's name are there
+  as well.
+- **Run a script without opening the console.** Give it `"terminal": false` in `.gitty`, and a
+  notification says how it ended instead.
 
 ### Changed
 

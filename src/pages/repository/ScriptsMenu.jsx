@@ -81,7 +81,8 @@ function useRunEndNotice(repositoryId, run, consoleOpen, openConsole) {
 
 /**
  * Lists the scripts in the repository's .gitty file. Picking one asks for its parameters,
- * if it has any, then runs it in the repository's folder with its output in a console.
+ * if it has any, then runs it in the repository's folder with its output in a console,
+ * which opens by itself unless the script says not to.
  * Shows nothing when there is no .gitty file.
  */
 export function ScriptsMenu() {
@@ -101,12 +102,15 @@ export function ScriptsMenu() {
   const { scripts, errors } = data;
   const running = run?.status === 'running';
 
-  /** Starts the script, rejecting if the server turns it down so a form can stay open. */
-  const start = async (name, params) => {
+  /**
+   * Starts the script, rejecting if the server turns it down so a form can stay open. One
+   * with "terminal": false leaves the console as it is, and a notice tells how it ended.
+   */
+  const start = async ({ name, terminal }, params) => {
     setStarting(name);
     try {
       await startScriptRun(repository.id, { name, params });
-      setConsoleOpen(true);
+      if (terminal) setConsoleOpen(true);
     } finally {
       setStarting(null);
     }
@@ -117,7 +121,7 @@ export function ScriptsMenu() {
       setAsking(script);
       return;
     }
-    start(script.name, {}).catch((error) =>
+    start(script, {}).catch((error) =>
       notification.error({ title: `Could not run ${script.name}`, description: error.message }),
     );
   };
@@ -139,7 +143,7 @@ export function ScriptsMenu() {
       notification.error({ title: `.gitty no longer has a script named ${run.name}` });
       return;
     }
-    start(run.name, run.request?.params ?? {}).catch((error) =>
+    start(script, run.request?.params ?? {}).catch((error) =>
       notification.error({ title: `Could not run ${run.name}`, description: error.message }),
     );
   };
@@ -220,7 +224,7 @@ export function ScriptsMenu() {
         <ScriptParamsDialog
           repositoryId={repository.id}
           script={asking}
-          onRun={(params) => start(asking.name, params)}
+          onRun={(params) => start(asking, params)}
           onClose={() => setAsking(null)}
         />
       )}
