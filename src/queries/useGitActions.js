@@ -77,13 +77,9 @@ const GIT_ACTIONS = {
   pruneBranches: {
     run: gitApi.pruneBranches,
     title: 'Prune branches',
+    // With some kept, the dialog that ran this lists what became of each instead.
     success: (_input, { deleted, kept }) =>
-      [
-        `Deleted ${TextHelper.countOf(deleted.length, 'branch', 'branches')}.`,
-        kept.length > 0 && `Kept ${kept.join(', ')}.`,
-      ]
-        .filter(Boolean)
-        .join(' '),
+      kept.length > 0 ? null : `Deleted ${TextHelper.countOf(deleted.length, 'branch', 'branches')}`,
   },
   merge: {
     run: gitApi.merge,
@@ -354,14 +350,15 @@ export function useGitActions(repositoryId) {
   );
 
   /**
-   * Like `run`, but resolves with `{ ok, error }`, and leaves errors whose code is in
+   * Like `run`, but resolves with `{ ok, error, result }`, `result` being what the action
+   * answered, and leaves errors whose code is in
    * `handledCodes` unreported, for the caller to deal with. Others are reported as usual.
    */
   const attempt = useCallback(
     async (name, input, { handledCodes = [] } = {}) => {
       try {
-        await mutateAsync({ name, input, handledCodes });
-        return { ok: true, error: null };
+        const result = await mutateAsync({ name, input, handledCodes });
+        return { ok: true, error: null, result };
       } catch (error) {
         return { ok: error.code === 'CONFLICTS', error };
       }

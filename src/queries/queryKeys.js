@@ -24,6 +24,7 @@ export const queryKeys = {
   commits: (id, ref) => [ROOT, 'detail', id, 'commits', ref ?? 'all-branches'],
   commit: (id, hash) => [ROOT, 'detail', id, 'commit', hash],
   commitDiff: (id, hash, file) => [ROOT, 'detail', id, 'commit', hash, 'diff', file],
+  commitImage: (id, hash, file) => [ROOT, 'detail', id, 'commit', hash, 'image', file],
   /** Inside `repository`, so a push rereads whether the commit is on the remote yet. */
   commitLink: (id, hash) => [ROOT, 'detail', id, 'commit', hash, 'link'],
   tags: (id) => [ROOT, 'detail', id, 'tags'],
@@ -33,9 +34,11 @@ export const queryKeys = {
   worktrees: (id) => [ROOT, 'detail', id, 'worktrees'],
   stash: (id, hash) => [ROOT, 'detail', id, 'stash', hash],
   stashDiff: (id, hash, file) => [ROOT, 'detail', id, 'stash', hash, 'diff', file],
+  stashImage: (id, hash, file) => [ROOT, 'detail', id, 'stash', hash, 'image', file],
   /** Inside `repository`, so a checkout rereads the branch's own .gitty file. */
   scripts: (id) => [ROOT, 'detail', id, 'scripts'],
   diff: (id, file) => [ROOT, 'detail', id, 'diff', file],
+  image: (id, file) => [ROOT, 'detail', id, 'image', file],
   profile: (id) => [ROOT, 'detail', id, 'profile'],
   spanningBranches: (id) => [ROOT, 'detail', id, 'spanning-branches'],
   spanPlan: (id, branch) => [ROOT, 'detail', id, 'span-plan', branch],

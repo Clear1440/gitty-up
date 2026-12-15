@@ -13,6 +13,14 @@ export class TextHelper {
     return `${count} ${TextHelper.pluralize(count, singular, plural)}`;
   }
 
+  /** A file's size, as in "820 B", "12.4 KB" or "3.1 MB". */
+  static fileSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    const isSmall = bytes < 1024 * 1024;
+    const size = bytes / (isSmall ? 1024 : 1024 * 1024);
+    return `${size.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${isSmall ? 'KB' : 'MB'}`;
+  }
+
   /** Joins names as a sentence would: "a", "a and b", or "a, b and c". */
   static joinWithAnd(names) {
     if (names.length < 2) return names.join('');

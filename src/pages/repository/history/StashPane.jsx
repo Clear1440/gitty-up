@@ -2,9 +2,17 @@ import { CloseOutlined, MoreOutlined } from '@ant-design/icons';
 import { Alert, Button, Dropdown, Empty, Spin } from 'antd';
 import { useMemo, useState } from 'react';
 import { RelativeTime } from '../../../components/RelativeTime.jsx';
-import { useStashDetails, useStashDiff, useStashes } from '../../../queries/git.js';
+import {
+  useStashDetails,
+  useStashDiff,
+  useStashImage,
+  useStashes,
+} from '../../../queries/git.js';
+import { ImageHelper } from '../../../utils/ImageHelper.js';
 import { DiffContent, DiffViewToggle, EmptyDiff, useDiffViewMode } from '../diff/DiffContent.jsx';
 import { parseDiff } from '../diff/diffRows.js';
+import { DiffScroller } from '../diff/DiffScroller.jsx';
+import { ImageDiff } from '../diff/ImageDiff.jsx';
 import { FileSection } from '../FileSection.jsx';
 import { useRepositoryContext } from '../RepositoryContext.js';
 import { StatusHelper } from '../StatusHelper.js';
@@ -13,7 +21,7 @@ import styles from './CommitPane.module.css';
 import { FilesAndDiff } from './FilesAndDiff.jsx';
 import stashStyles from './StashPane.module.css';
 
-function StashFileDiff({ hash, file }) {
+function StashTextDiff({ hash, file }) {
   const { repository } = useRepositoryContext();
   const { view, changeView, fullFile, ignoreWhitespace } = useDiffViewMode();
   const { path, originalPath, untracked } = file;
@@ -37,8 +45,26 @@ function StashFileDiff({ hash, file }) {
       <div className={styles.toolbar}>
         <DiffViewToggle view={view} onChange={changeView} />
       </div>
-      <div className={styles.diff}>{renderContent()}</div>
+      <DiffScroller>{renderContent()}</DiffScroller>
     </>
+  );
+}
+
+function StashImage({ hash, file }) {
+  const { repository } = useRepositoryContext();
+  const query = useStashImage(repository.id, hash, file);
+  return (
+    <DiffScroller>
+      <ImageDiff query={query} />
+    </DiffScroller>
+  );
+}
+
+function StashFileDiff({ hash, file }) {
+  return ImageHelper.isImage(file.path) ? (
+    <StashImage hash={hash} file={file} />
+  ) : (
+    <StashTextDiff hash={hash} file={file} />
   );
 }
 

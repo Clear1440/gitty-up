@@ -5,6 +5,9 @@ import { memo } from 'react';
 import { Tooltip } from '../../../components/Tooltip.jsx';
 import styles from '../DiffView.module.css';
 
+/** Read by DiffScroller, to mark where the changes are. */
+const changeOf = ({ kind }) => (kind === 'context' ? undefined : kind);
+
 const SIGNS = { context: ' ', added: '+', deleted: '-' };
 
 function LineText({ line }) {
@@ -117,8 +120,7 @@ export const HunkRow = memo(function HunkRow({
   onDiscard,
 }) {
   return (
-    // Read by DiffView, to start a file at its first change.
-    <div className={clsx(styles.row, styles.hunk)} data-hunk="">
+    <div className={clsx(styles.row, styles.hunk)}>
       <span className={styles.hunkText}>{text}</span>
       {onApply && (
         <span className={styles.hunkActions}>
@@ -157,6 +159,7 @@ export const LineRow = memo(function LineRow({ line, selected, active, actions }
       )}
       // Read by DiffContent, to know which line a right-click is on.
       data-menu-line={line.id}
+      data-change={changeOf(line)}
       {...clickProps}
     >
       <span className={styles.number}>{line.oldNumber}</span>
@@ -180,6 +183,7 @@ function SplitSide({ line, number, selected, active, actions }) {
         clickProps.onClick && styles.stageable,
       )}
       data-menu-line={line.id}
+      data-change={changeOf(line)}
       {...clickProps}
     >
       <span className={styles.number}>{number}</span>

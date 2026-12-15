@@ -30,12 +30,6 @@
   gap: var(--space-1);
 }
 
-.scroller {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
 .diff {
   width: max-content;
   min-width: 100%;

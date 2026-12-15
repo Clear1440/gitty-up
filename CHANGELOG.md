@@ -6,8 +6,19 @@ version's section.
 
 ## Unreleased
 
+### Added
+
+- **See images instead of "Binary files differ".** PNG, JPEG, GIF, WebP, AVIF, BMP and ICO files
+  show as pictures, the old version beside the new one with the size of each, in uncommitted
+  changes, commits and stashes. Click one to enlarge it.
+- **A map of the changes beside every diff.** Marks next to the scrollbar show where in the file
+  something was deleted or added, which helps most in **Full** view. Click one to go there, or step
+  through the changes with the arrows above and below.
+
 ### Changed
 
+- **Fetch & Prune lists the branches it kept** in a dialog, one per line beside those it deleted,
+  instead of running them together in a message.
 - **Go to any date, however old the repository.** Going to a date used to stop after 5,000
   commits. It now goes straight there and loads only the commits around it, with newer and
   older ones loading as you scroll either way. **Newest commits** takes you back to the top.
@@ -25,6 +36,9 @@ version's section.
 
 ### Fixed
 
+- **Changed words are highlighted evenly in a diff.** A line that was mostly rewritten had no words
+  highlighted, so it looked fainter than lines around it with smaller edits. A line added among
+  edited ones also threw off the highlights below it, as lines were compared purely by position.
 - **Typing a commit message no longer lags** beside a large diff or a long history. Each key
   pressed had every line of the diff, and every commit loaded, laid out again.
 

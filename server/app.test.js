@@ -2053,6 +2053,107 @@ describe('previewing a stash', () => {
   });
 });
 
+describe('showing images', () => {
+  // Not valid text, so this would come back changed if it were ever read as such.
+  const OLD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x01]);
+  const NEW = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xc3, 0x28, 0x02, 0x03]);
+  const asImage = (content, type = 'image/png') => ({
+    type,
+    size: content.length,
+    data: content.toString('base64'),
+  });
+
+  const write = (file, content) => fs.writeFile(path.join(repo.work, file), content);
+  const commitAll = (message) => {
+    git(repo.work, 'add', '--all');
+    git(repo.work, 'commit', '-m', message);
+    return git(repo.work, 'rev-parse', 'HEAD');
+  };
+  const imageOf = async (file, options = {}, from = '') => {
+    const query = new URLSearchParams({ path: file, ...options });
+    return (await request('GET', `${repo.api}${from}/image?${query}`)).body;
+  };
+
+  it('sends what is staged and what is on disk, byte for byte', async () => {
+    await write('logo.png', OLD);
+    commitAll('Add logo');
+    await write('logo.png', NEW);
+    expect(await imageOf('logo.png')).toEqual({ before: asImage(OLD), after: asImage(NEW) });
+
+    git(repo.work, 'add', 'logo.png');
+    expect(await imageOf('logo.png', { staged: true })).toEqual({
+      before: asImage(OLD),
+      after: asImage(NEW),
+    });
+    expect(await imageOf('logo.png')).toEqual({ before: asImage(NEW), after: asImage(NEW) });
+  });
+
+  it('has nothing on the side where an image was added or deleted', async () => {
+    await write('old.GIF', OLD);
+    commitAll('Add old');
+    await fs.rm(path.join(repo.work, 'old.GIF'));
+    await write('new.jpeg', NEW);
+
+    expect(await imageOf('old.GIF')).toEqual({ before: asImage(OLD, 'image/gif'), after: null });
+    expect(await imageOf('new.jpeg')).toEqual({ before: null, after: asImage(NEW, 'image/jpeg') });
+  });
+
+  it('finds the old version of a staged image that was renamed', async () => {
+    await write('a.png', OLD);
+    commitAll('Add a');
+    git(repo.work, 'mv', 'a.png', 'b.png');
+
+    expect(await imageOf('b.png', { staged: true })).toEqual({
+      before: asImage(OLD),
+      after: asImage(OLD),
+    });
+  });
+
+  it('compares a commit with its parent, renames included', async () => {
+    await write('a.png', OLD);
+    const added = commitAll('Add a');
+    git(repo.work, 'mv', 'a.png', 'b.png');
+    const renamed = commitAll('Rename a');
+
+    expect(await imageOf('a.png', {}, `/commits/${added}`)).toEqual({
+      before: null,
+      after: asImage(OLD),
+    });
+    expect(
+      await imageOf('b.png', { originalPath: 'a.png' }, `/commits/${renamed}`),
+    ).toEqual({ before: asImage(OLD), after: asImage(OLD) });
+  });
+
+  it('shows a stash’s images, untracked ones too', async () => {
+    await write('logo.png', OLD);
+    commitAll('Add logo');
+    await write('logo.png', NEW);
+    await write('new.png', NEW);
+    await request('POST', `${repo.api}/stash`, { message: 'images' });
+    const { body: stashes } = await request('GET', `${repo.api}/stashes`);
+    const from = `/stashes/${stashes[0].hash}`;
+
+    expect(await imageOf('logo.png', {}, from)).toEqual({
+      before: asImage(OLD),
+      after: asImage(NEW),
+    });
+    expect(await imageOf('new.png', { untracked: true }, from)).toEqual({
+      before: null,
+      after: asImage(NEW),
+    });
+  });
+
+  it('refuses other files, and paths outside the repository', async () => {
+    for (const file of ['readme.txt', '../outside.png']) {
+      const { status } = await request(
+        'GET',
+        `${repo.api}/image?path=${encodeURIComponent(file)}`,
+      );
+      expect(status).toBe(400);
+    }
+  });
+});
+
 describe('patches', () => {
   it('turns a commit into a patch that git am can replay elsewhere', async () => {
     await writeAndCommit(repo.work, 'feature.txt', 'feature\n', 'Add feature');

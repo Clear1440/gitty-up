@@ -476,6 +476,16 @@ export function getCommitDiff(mono, { hash: monoHash, ...options }) {
   return git.getCommitDiff(member.path, { ...options, hash });
 }
 
+export function getCommitImage(mono, { hash: monoHash, ...options }) {
+  const { member, hash } = resolveCommit(mono, monoHash);
+  return git.getCommitImage(member.path, { ...options, hash });
+}
+
+export function getImage(mono, { filePath, ...options }) {
+  const { member, path } = findMember(mono, filePath);
+  return git.getImage(member.path, { ...options, filePath: path });
+}
+
 export function getDiff(mono, { filePath, ...options }) {
   const { member, path } = findMember(mono, filePath);
   return git.getDiff(member.path, { ...options, filePath: path });
@@ -903,6 +913,10 @@ export async function getStashDetails() {
 }
 
 export async function getStashDiff() {
+  throw ApiError.badRequest('Open the repository on its own to see a stash.');
+}
+
+export async function getStashImage() {
   throw ApiError.badRequest('Open the repository on its own to see a stash.');
 }
 
