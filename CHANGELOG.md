@@ -6,6 +6,8 @@ version's section.
 
 ## Unreleased
 
+## 0.4.4 - 2026-12-15
+
 ### Added
 
 - **See images instead of "Binary files differ".** PNG, JPEG, GIF, WebP, AVIF, BMP and ICO files
