@@ -27,10 +27,17 @@ npm start
 | `npm run dev`  | Starts the server and the Vite client         |
 | `npm run build`| Builds the client into `dist/`                |
 | `npm start`    | Runs the server, which also hosts `dist/`     |
+| `npm run demo` | Builds the client and opens it on practice repositories |
 | `npm test`     | Runs the tests, using real temporary git repos|
 | `npm run lint` | Runs ESLint                                   |
 | `npm run desktop` | Builds the client and opens it in the desktop app |
 | `npm run package` | Builds an installer for this OS into `release/` |
+
+`npm run demo` is for trying a change out, above all in the conflict resolver. It makes small
+repositories stopped partway through a merge, a cherry-pick and a rebase, and prints the address to
+open. Each run has repositories, settings and a free port of its own, so several checkouts can run
+one at the same time, and it leaves `~/.gitty-up` alone. Stopping it deletes them. Set
+`GITTY_UP_PORT` to choose the port.
 
 These environment variables change the defaults:
 
