@@ -18,4 +18,12 @@ export class TextHelper {
     if (names.length < 2) return names.join('');
     return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
   }
+
+  /**
+   * The words of `text` with `separator` between them, where anything but a letter or a
+   * digit ends a word: "feature/add_login" with "-" is "feature-add-login".
+   */
+  static joinWords(text, separator) {
+    return text.split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean).join(separator);
+  }
 }

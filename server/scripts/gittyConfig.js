@@ -89,6 +89,9 @@ function toScript(entry, { location, repoPath, fallbackName }) {
   if (spec.setup !== undefined && typeof spec.setup !== 'boolean') {
     throw new Error('A script\'s "setup" must be true or false.');
   }
+  if (spec.terminal !== undefined && typeof spec.terminal !== 'boolean') {
+    throw new Error('A script\'s "terminal" must be true or false.');
+  }
 
   const params = parseParams(spec.params);
   checkPlaceholders([...(commands ?? []), ...(spec.args ?? [])], params);
@@ -109,6 +112,7 @@ function toScript(entry, { location, repoPath, fallbackName }) {
     args: spec.args ?? [],
     params,
     skipSetup: spec.setup === false,
+    terminal: spec.terminal ?? true,
     source: location,
   };
 }
@@ -254,7 +258,18 @@ export async function loadGittyConfig(repoPath) {
 const describeRuns = (shell, runs) => (shell ? `${shell}: ${runs}` : runs);
 
 /** What the client is shown of a script: enough to list it and say what it runs. */
-export function describeScript({ name, description, path: scriptPath, commands, shell, args, params, setup, source }) {
+export function describeScript({
+  name,
+  description,
+  path: scriptPath,
+  commands,
+  shell,
+  args,
+  params,
+  setup,
+  terminal,
+  source,
+}) {
   const runs = [commands ? commands.join(' ; ') : scriptPath, ...args].join(' ');
   return {
     name,
@@ -262,6 +277,8 @@ export function describeScript({ name, description, path: scriptPath, commands, 
     runs: describeRuns(shell, runs),
     setup: setup ? describeRuns(setup.shell, setup.commands.join(' ; ')) : undefined,
     params,
+    // Whether the app opens its console when the script starts.
+    terminal,
     source,
   };
 }

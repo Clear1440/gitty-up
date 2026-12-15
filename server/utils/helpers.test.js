@@ -46,6 +46,14 @@ describe('TextHelper', () => {
     expect(TextHelper.joinWithAnd(['a', 'b'])).toBe('a and b');
     expect(TextHelper.joinWithAnd(['a', 'b', 'c'])).toBe('a, b and c');
   });
+
+  it('joins the words of a text with a separator', () => {
+    expect(TextHelper.joinWords('feature/add_login-page', '-')).toBe('feature-add-login-page');
+    expect(TextHelper.joinWords('release/1.2.0', '_')).toBe('release_1_2_0');
+    expect(TextHelper.joinWords('_x//&y--', '-')).toBe('x-y');
+    expect(TextHelper.joinWords('correção/é', '-')).toBe('correção-é');
+    expect(TextHelper.joinWords('', '-')).toBe('');
+  });
 });
 
 describe('AsyncHelper.mapWithLimit', () => {

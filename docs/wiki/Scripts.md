@@ -7,6 +7,7 @@ output.
 
 - [Write a `.gitty` file](#write-a-gitty-file)
 - [Setup](#setup)
+- [Environment variables](#environment-variables)
 - [Parameters](#parameters)
 - [Console](#console)
 
@@ -30,8 +31,8 @@ The file is JSON:
   file, an absolute path, or an `http(s)` URL. Shared files can extend others. A script here
   replaces an inherited one with the same name.
 - `scripts` is a list, or an object mapping names to scripts. Each script is a path to a file, or
-  an object with a `name` and either a `path` or a `command`, plus optional `args` and
-  `description`.
+  an object with a `name` and either a `path` or a `command`, plus optional `args`,
+  `description` and `terminal`.
 - A `path` is relative to the file that lists it. For a shared file fetched over HTTP, it is
   relative to the repository instead. Files run by extension: `.js` with node, `.ps1` with
   PowerShell, `.sh` with bash (Git for Windows' bash on Windows), `.zsh` with zsh, `.py` with
@@ -43,8 +44,10 @@ The file is JSON:
   `$ZDOTDIR` or your home folder), so its aliases and functions work as in a new terminal, and a
   line in it that fails doesn't stop the script. Any `args` are quoted and added to the end of
   the last command.
-- Scripts get `GITTY_REPO_PATH` and `GITTY_SCRIPT_NAME` in their environment, and stop after 10
-  minutes.
+- `terminal` is whether the [console](#console) opens when the script starts. It does unless this
+  is `false`.
+- Scripts are told about the repository in [environment variables](#environment-variables), and
+  stop after 10 minutes.
 
 ## Setup
 
@@ -68,6 +71,45 @@ runs with, whichever shell or file the script uses:
   10-minute limit covers both.
 - A setup in a `.gitty` file replaces one it inherits through `extends`.
 - A script with `"setup": false` runs without it.
+
+## Environment variables
+
+Every script, and its setup, gets these. The examples are for the branch `feature/Add_login`:
+
+| Variable | Value | Example |
+| --- | --- | --- |
+| `GITTY_BRANCH_NAME` | The checked out branch | `feature/Add_login` |
+| `GITTY_BRANCH_NAME_HYPHENS` | With hyphens | `feature-Add-login` |
+| `GITTY_BRANCH_NAME_HYPHENS_LOWER` | With hyphens, in lowercase | `feature-add-login` |
+| `GITTY_BRANCH_NAME_UNDERSCORES` | With underscores | `feature_Add_login` |
+| `GITTY_BRANCH_NAME_UNDERSCORES_LOWER` | With underscores, in lowercase | `feature_add_login` |
+| `GITTY_COMMIT_HASH` | The checked out commit | `f1b63a2…`, in full |
+| `GITTY_COMMIT_SHORT_HASH` | The same, shortened | `f1b63a2` |
+| `GITTY_REPO_NAME` | The name of the repository's folder | `my-app` |
+| `GITTY_REPO_PATH` | The repository's folder | `C:\code\my-app` |
+| `GITTY_SCRIPT_NAME` | The script's `name` | `Deploy` |
+
+Read them as the shell does: `$GITTY_BRANCH_NAME` in bash, sh and zsh, `$env:GITTY_BRANCH_NAME` in
+PowerShell, and `%GITTY_BRANCH_NAME%` in cmd, which is also what a Windows `command` without a
+`shell` uses:
+
+```json
+{
+  "name": "Build image",
+  "shell": "bash",
+  "command": "docker build -t \"my-app:$GITTY_BRANCH_NAME_HYPHENS_LOWER\" ."
+}
+```
+
+- In the hyphen and underscore forms, anything that isn't a letter or a digit becomes one hyphen or
+  underscore, so `release/1.2.0` gives `release-1-2-0`.
+- The branch ones are empty when no branch is checked out, as during a rebase. cmd leaves the text
+  `%GITTY_BRANCH_NAME%` as it is then, so check with `if defined GITTY_BRANCH_NAME` first.
+- They say how things were when the script started, even if it or its setup switches branch.
+- A branch's name can hold characters a shell acts on, such as `&` and `;`. Keep
+  `"$GITTY_BRANCH_NAME"` in double quotes, and in cmd use the hyphen or underscore form.
+- `args` are passed on exactly as written, so variables don't work in them. Use them in a `command`,
+  or read them in the script file.
 
 ## Parameters
 
@@ -107,6 +149,13 @@ A running script's output streams into a console at the bottom of the window, wh
 closed and reopened from the dropdown while the script carries on. It can stop the script, and
 everything it started, or run it again with the same answers. When the console is closed, a
 notification says how the script ended.
+
+For a script whose output you seldom need, `"terminal": false` leaves the console closed when it
+starts. The notification at the end shows the last of its output and can open the console:
+
+```json
+{ "name": "Tidy branches", "command": "git fetch --prune", "terminal": false }
+```
 
 Problems in the file, such as a shared file that cannot be loaded, show at the bottom of the
 dropdown. Mono repo tabs do not offer scripts.
