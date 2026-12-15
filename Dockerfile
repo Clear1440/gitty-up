@@ -1,5 +1,5 @@
 # Builds the client, then runs the server, which hosts it, with git installed.
-# See the Docker section of the README for mounting your repositories.
+# See docs/wiki/Installation.md for mounting your repositories.
 
 FROM node:22-alpine AS build
 WORKDIR /app

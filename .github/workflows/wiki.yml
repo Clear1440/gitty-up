@@ -1,0 +1,57 @@
+# Publishes docs/wiki to the repository's GitHub wiki whenever it changes on main, or when
+# run from the Actions tab. The wiki becomes a copy of docs/wiki, so edits made on the wiki
+# itself are overwritten.
+#
+# GitHub only creates a wiki's repository once it has a page, so this needs doing once: turn
+# on Wikis in the repository's settings, then save a first page, with anything in it.
+name: Wiki
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/wiki/**', '.github/workflows/wiki.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The wiki is pushed to with the token in its own address.
+          persist-credentials: false
+      - name: Publish docs/wiki
+        env:
+          WIKI: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.wiki.git
+          IMAGES: https://raw.githubusercontent.com/wiki/${{ github.repository }}/images
+        run: |
+          if ! git clone --depth 1 "$WIKI" wiki; then
+            echo "::error::Could not clone the wiki. If it is new, turn on Wikis in the repository's settings and save a first page, then run this again."
+            exit 1
+          fi
+          rsync -a --delete --exclude .git docs/wiki/ wiki/
+
+          # In the repository, pages link to each other as Page.md and to images/name.png.
+          # The wiki wants page names alone, and full addresses for images.
+          cd wiki
+          sed -i -E \
+            -e 's#\]\(([A-Za-z0-9-]+)\.md(\#[^)]*)?\)#](\1\2)#g' \
+            -e "s#\]\(images/#](${IMAGES}/#g" \
+            ./*.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The wiki is already up to date."
+            exit 0
+          fi
+          git commit -m "Update from ${GITHUB_SHA::7}"
+          git push origin HEAD
