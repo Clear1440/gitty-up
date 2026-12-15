@@ -8,6 +8,16 @@ export const gitApi = {
   getBranches: (id, options) => http.get(route(id, '/branches'), undefined, options),
   getCommits: (id, { ref, limit, skip }, options) =>
     http.get(route(id, '/commits'), { ref, limit, skip }, options),
+  /**
+   * How far down the history a commit is, as `{ index, hash, reached }`, or null when there
+   * is none: the last one made by `time`, or the one a `branch` or `tag` is on. `reached` is
+   * false when nothing is as old as `time`, and this is the oldest commit instead.
+   */
+  locateCommit: (id, { ref, time, branch, tag }, options) =>
+    http.get(route(id, '/commits/position'), { ref, time, branch, tag }, options),
+  /** Where the git tree stands after `skip` commits, for layoutCommitGraph to go on from. */
+  getGraphLanes: (id, { ref, skip }, options) =>
+    http.get(route(id, '/commits/lanes'), { ref, skip }, options),
   getCommitDetails: (id, hash, options) =>
     http.get(route(id, `/commits/${hash}`), undefined, options),
   getCommitDiff: (id, hash, { path, originalPath, fullFile, ignoreWhitespace }, options) =>

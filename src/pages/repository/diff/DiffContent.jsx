@@ -7,7 +7,7 @@ import { useCopyToClipboard } from '../../../utils/useCopyToClipboard.js';
 import { useStoredState } from '../../../utils/useStoredState.js';
 import styles from '../DiffView.module.css';
 import { HunkRow, LineRow, PairRow } from './DiffRows.jsx';
-import { buildRows, toDiffView } from './diffRows.js';
+import { buildRows, shownRows, toDiffView } from './diffRows.js';
 import { lineMenuItems } from './lineMenu.js';
 import { annotateWordChanges } from './wordDiff.js';
 
@@ -116,11 +116,14 @@ function whitespaceBlockReason(verb, canDiscard) {
   );
 }
 
-function TruncationNotice({ total }) {
+function TruncationNotice({ start = 0, total }) {
   if (total <= MAX_ROWS) return null;
+  const end = Math.min(start + MAX_ROWS, total);
   return (
     <p className={styles.truncated}>
-      Showing the first {MAX_ROWS.toLocaleString()} of {total.toLocaleString()} lines.
+      {start === 0
+        ? `Showing the first ${end.toLocaleString()} of ${total.toLocaleString()} lines.`
+        : `Showing lines ${(start + 1).toLocaleString()} to ${end.toLocaleString()} of ${total.toLocaleString()}, around the first change.`}
     </p>
   );
 }
@@ -242,13 +245,17 @@ export function DiffContent({
   onDiscard,
   onClearSelection,
 }) {
-  const { layout } = toDiffView(view);
-  const annotated = useMemo(() => annotateWordChanges(hunks, { maxRows: MAX_ROWS }), [hunks]);
-  const rows = useMemo(() => {
-    const allRows = buildRows(annotated, view);
+  const { context, layout } = toDiffView(view);
+  const hasActions = Boolean(onApply);
+  const { rows, start, total } = useMemo(() => {
+    const built = buildRows(hunks, { context, layout });
     // Outside the hunk view, a hunk row only exists to hold its action.
-    return onApply ? allRows : allRows.filter((row) => row.type !== 'hunk' || row.text);
-  }, [annotated, view, onApply]);
+    const all = hasActions ? built : built.filter((row) => row.type !== 'hunk' || row.text);
+    const shown = shownRows(all, MAX_ROWS);
+    // Marks the lines these rows hold.
+    annotateWordChanges(hunks, { maxRows: shown.end });
+    return { rows: all.slice(shown.start, shown.end), start: shown.start, total: all.length };
+  }, [hunks, context, layout, hasActions]);
   const { activeId, handlers } = useActiveLine();
   const blockedReason =
     onApply && view?.ignoreWhitespace
@@ -278,12 +285,13 @@ export function DiffContent({
 
   return (
     <>
+      {start > 0 && <TruncationNotice start={start} total={total} />}
       <div
         className={clsx(styles.diff, layout === 'split' && styles.splitDiff)}
         {...(onApply && !blockedReason ? handlers : {})}
         onContextMenu={lineMenu.onContextMenu}
       >
-        {rows.slice(0, MAX_ROWS).map((row) => {
+        {rows.map((row) => {
           if (row.type === 'hunk') {
             return (
               <HunkRow
@@ -323,7 +331,7 @@ export function DiffContent({
           );
         })}
       </div>
-      <TruncationNotice total={rows.length} />
+      <TruncationNotice start={start} total={total} />
       {lineMenu.element}
     </>
   );
