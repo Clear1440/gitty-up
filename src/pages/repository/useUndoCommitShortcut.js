@@ -99,9 +99,10 @@ export function useUndoCommitShortcut() {
     };
 
     const handleKeyDown = async (event) => {
+      // First, as this sees every key typed, and looking for a dialog searches the whole page.
+      if (!isUndoCommitKey(event)) return;
       // An open dialog owns the keyboard, even with nothing in it focused.
-      const hasDialog = Boolean(document.querySelector('.ant-modal'));
-      if (!isUndoCommitKey(event) || hasDialog) return;
+      if (document.querySelector('.ant-modal')) return;
       // Claimed even when busy, so the key never falls through to anything else.
       event.preventDefault();
       if (isBusy || isChecking.current) return;
