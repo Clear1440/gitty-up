@@ -1,0 +1,62 @@
+.frame {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.scroller {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ruler {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 18px;
+  border-left: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.ruler .step {
+  flex: none;
+  width: 100%;
+  height: 20px;
+  border-radius: 0;
+  font-size: 9px;
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  cursor: pointer;
+}
+
+.mark {
+  position: absolute;
+  width: 6px;
+  border-radius: 1px;
+}
+
+.deletedMark {
+  left: 2px;
+  background: var(--color-danger);
+}
+
+.addedMark {
+  right: 2px;
+  background: var(--color-success);
+}
+
+/* Around the change last gone to. */
+.currentMark {
+  right: 0;
+  left: 0;
+  box-sizing: content-box;
+  width: auto;
+  outline: 1px solid var(--color-text);
+}

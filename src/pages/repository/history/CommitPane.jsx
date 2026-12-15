@@ -3,11 +3,19 @@ import { Alert, Button, Empty, Spin } from 'antd';
 import { useMemo, useState } from 'react';
 import { RelativeTime } from '../../../components/RelativeTime.jsx';
 import { Tooltip } from '../../../components/Tooltip.jsx';
-import { useCommitDetails, useCommitDiff, useCommitLink } from '../../../queries/git.js';
+import {
+  useCommitDetails,
+  useCommitDiff,
+  useCommitImage,
+  useCommitLink,
+} from '../../../queries/git.js';
+import { ImageHelper } from '../../../utils/ImageHelper.js';
 import { LinkHelper } from '../../../utils/LinkHelper.js';
 import { CommitHelper } from '../CommitHelper.js';
 import { DiffContent, DiffViewToggle, EmptyDiff, useDiffViewMode } from '../diff/DiffContent.jsx';
 import { parseDiff } from '../diff/diffRows.js';
+import { DiffScroller } from '../diff/DiffScroller.jsx';
+import { ImageDiff } from '../diff/ImageDiff.jsx';
 import { FileSection } from '../FileSection.jsx';
 import { useRepositoryContext } from '../RepositoryContext.js';
 import { RepositoryTag } from '../RepositoryTag.jsx';
@@ -16,7 +24,7 @@ import { FilesAndDiff } from './FilesAndDiff.jsx';
 import stashStyles from './StashPane.module.css';
 import { useFileMenu } from './useFileMenu.js';
 
-function CommitFileDiff({ hash, file }) {
+function CommitTextDiff({ hash, file }) {
   const { repository } = useRepositoryContext();
   const { view, changeView, fullFile, ignoreWhitespace } = useDiffViewMode();
   const { path, originalPath } = file;
@@ -40,8 +48,26 @@ function CommitFileDiff({ hash, file }) {
       <div className={styles.toolbar}>
         <DiffViewToggle view={view} onChange={changeView} />
       </div>
-      <div className={styles.diff}>{renderContent()}</div>
+      <DiffScroller>{renderContent()}</DiffScroller>
     </>
+  );
+}
+
+function CommitImage({ hash, file }) {
+  const { repository } = useRepositoryContext();
+  const query = useCommitImage(repository.id, hash, file);
+  return (
+    <DiffScroller>
+      <ImageDiff query={query} />
+    </DiffScroller>
+  );
+}
+
+function CommitFileDiff({ hash, file }) {
+  return ImageHelper.isImage(file.path) ? (
+    <CommitImage hash={hash} file={file} />
+  ) : (
+    <CommitTextDiff hash={hash} file={file} />
   );
 }
 

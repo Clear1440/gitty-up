@@ -6,6 +6,7 @@ import { ApiError } from '../errors.js';
 import { AsyncHelper } from '../utils/AsyncHelper.js';
 import { FileSystemHelper } from '../utils/FileSystemHelper.js';
 import { HashHelper } from '../utils/HashHelper.js';
+import { ImageHelper } from '../utils/ImageHelper.js';
 import { TextHelper } from '../utils/TextHelper.js';
 import { FindByHash, FindByTime } from './commitPosition.js';
 import { GitRefHelper } from './GitRefHelper.js';
@@ -75,6 +76,9 @@ const diffFlags = ({ fullFile = false, ignoreWhitespace = false } = {}) => [
   '--src-prefix=a/',
   '--dst-prefix=b/',
 ];
+
+/** Larger images than this aren't sent to be shown. */
+const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
 /** A ref that begins with "-" would be read by git as an option. */
 function assertRef(ref) {
@@ -779,6 +783,77 @@ export async function getCommitDiff(
     ...(originalPath ? [originalPath] : []),
     filePath,
   ]);
+}
+
+function requireImageType(filePath) {
+  const type = ImageHelper.typeOf(filePath);
+  if (!type) throw ApiError.badRequest(`${filePath} is not an image that can be shown.`);
+  return type;
+}
+
+/** An image to send, as `{ type, size, data }` with base64 `data`, left null when too large. */
+const toImage = (type, content) => ({
+  type,
+  size: content.length,
+  data: content.length <= MAX_IMAGE_BYTES ? content.toString('base64') : null,
+});
+
+/**
+ * The image at a `revision`: a commit, or ":" and a number for a stage of the index, where
+ * 0 is what is staged. Null where there is no such file. It is converted as a checkout would, which is what fetches one kept in LFS.
+ */
+async function readImageAt(repoPath, revision, filePath) {
+  const type = requireImageType(filePath);
+  const object = `${revision}:${filePath}`;
+  if (!(await refExists(repoPath, object))) return null;
+  // Asked first, as git gives up on output past its limit, however it would be shown.
+  const size = Number(await runGit(repoPath, ['cat-file', '-s', object]));
+  if (size > MAX_IMAGE_BYTES) return { type, size, data: null };
+  return toImage(
+    type,
+    await runGit(repoPath, ['cat-file', '--filters', object], { encoding: 'buffer' }),
+  );
+}
+
+async function readWorkingImage(repoPath, filePath) {
+  const type = requireImageType(filePath);
+  const target = workingFilePath(repoPath, filePath);
+  const stats = await fs.stat(target).catch(() => null);
+  if (!stats?.isFile()) return null;
+  if (stats.size > MAX_IMAGE_BYTES) return { type, size: stats.size, data: null };
+  return toImage(type, await fs.readFile(target));
+}
+
+/**
+ * Both versions of an uncommitted image, as `{ before, after }`, to show in place of its
+ * diff. Either is null where the file did not exist.
+ */
+export async function getImage(repoPath, { filePath, staged = false }) {
+  if (!staged) {
+    const [inIndex, after] = await Promise.all([
+      readImageAt(repoPath, ':0', filePath),
+      readWorkingImage(repoPath, filePath),
+    ]);
+    // While in conflict a file has no staged version, but this side's is stage 2.
+    return { before: inIndex ?? (await readImageAt(repoPath, ':2', filePath)), after };
+  }
+  const status = await getStatus(repoPath);
+  const entry = status.staged.find((file) => file.path === filePath);
+  const [before, after] = await Promise.all([
+    status.headHash ? readImageAt(repoPath, 'HEAD', entry?.originalPath ?? filePath) : null,
+    readImageAt(repoPath, ':0', filePath),
+  ]);
+  return { before, after };
+}
+
+/** Both versions of an image a commit changed: see getImage. */
+export async function getCommitImage(repoPath, { hash, filePath, originalPath }) {
+  const { parents } = await readCommit(repoPath, hash);
+  const [before, after] = await Promise.all([
+    parents.length > 0 ? readImageAt(repoPath, parents[0], originalPath ?? filePath) : null,
+    readImageAt(repoPath, hash, filePath),
+  ]);
+  return { before, after };
 }
 
 /** Identifies one exact diff, so a selection can't land on lines that have since moved. */
@@ -1816,6 +1891,23 @@ export async function getStashDiff(
     ...(originalPath ? [originalPath] : []),
     filePath,
   ]);
+}
+
+/** Both versions of an image in a stash: see getImage. */
+export async function getStashImage(
+  repoPath,
+  { hash, filePath, originalPath, untracked = false },
+) {
+  const parents = await readStashParents(repoPath, hash);
+  if (untracked) {
+    if (!parents.untracked) throw ApiError.badRequest('This stash has no untracked files.');
+    return { before: null, after: await readImageAt(repoPath, parents.untracked, filePath) };
+  }
+  const [before, after] = await Promise.all([
+    readImageAt(repoPath, parents.base, originalPath ?? filePath),
+    readImageAt(repoPath, hash, filePath),
+  ]);
+  return { before, after };
 }
 
 // Worktrees

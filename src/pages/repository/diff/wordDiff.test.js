@@ -22,9 +22,20 @@ describe('diffWords', () => {
     expect(diffWords('import React from "react";', 'return null;')).toBeNull();
   });
 
-  it('leaves identical and very long lines alone', () => {
+  it('leaves identical lines alone', () => {
     expect(diffWords('same', 'same')).toBeNull();
-    expect(diffWords('a'.repeat(2_000), 'b'.repeat(2_000))).toBeNull();
+  });
+
+  it('finds one change in a line far too long to compare word by word', () => {
+    const long = (value) => `${'a, '.repeat(5_000)}${value}${', b'.repeat(5_000)}`;
+    const result = diffWords(long('old'), long('new'));
+    expect(changedText(result.before)).toEqual(['old']);
+    expect(changedText(result.after)).toEqual(['new']);
+  });
+
+  it('marks neighbouring changed words as one change, the space between included', () => {
+    const result = diffWords('const total = old value;', 'const total = new amount;');
+    expect(changedText(result.after)).toEqual(['new amount']);
   });
 });
 
@@ -82,6 +93,33 @@ describe('annotateWordChanges', () => {
     const lines = hunks[0].lines;
     expect(lines.at(-1).segments).toBeDefined();
     expect(lines.at(-2).segments).toBeDefined();
+  });
+
+  /** The changed text of each line of one edit, or null for a line with nothing marked. */
+  const marked = (...lines) =>
+    annotateWordChanges(parseDiff(['@@ -1,9 +1,9 @@', ...lines].join('\n')))[0].lines.map(
+      ({ segments }) => (segments ? changedText(segments).join('|') : null),
+    );
+
+  it('matches an edited line with what it became, past a line added above it', () => {
+    expect(
+      marked('-const total = add(1, 2);', '+// Why this adds up', '+const total = add(1, 3);'),
+    ).toEqual(['2', '// Why this adds up', '3']);
+  });
+
+  it('marks all of a line rewritten beyond recognition, but not its indent', () => {
+    expect(marked('-  import React from "react";', '+  return null;')).toEqual([
+      'import React from "react";',
+      'return null;',
+    ]);
+  });
+
+  it('marks nothing when only the line ending changed', () => {
+    expect(marked('-same', '\\ No newline at end of file', '+same')).toEqual([null, null]);
+  });
+
+  it('leaves lines that were only added, or only deleted, unmarked', () => {
+    expect(marked('+one', '+two', ' keep', '-three')).toEqual([null, null, null, null]);
   });
 
   it('leaves a lone addition unmarked', () => {

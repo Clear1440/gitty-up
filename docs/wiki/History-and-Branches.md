@@ -62,7 +62,7 @@ from a remote.
 
 - **Fetch** downloads updates from every remote. Gitty Up also does this quietly when you open a
   repository. **Fetch & Prune**, in its menu, then offers to delete local branches that are gone
-  from the remote.
+  from the remote. It lists any that git kept, such as those with unmerged commits.
 - **Pull** merges in what the remote has. Its menu has **Pull with rebase** and **Pull
   fast-forward only**.
 - **Push** sends your commits, and offers to publish a branch that has never been pushed.

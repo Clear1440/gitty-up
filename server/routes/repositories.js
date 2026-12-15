@@ -228,6 +228,19 @@ function createGitRouter(settings) {
     response.json({ diff });
   });
 
+  // The `/image` routes answer `{ before, after }`, each `{ type, size, data }` or null. They
+  // send JSON, not the image itself, so that no other website can load one from here.
+  router.get('/commits/:hash/image', async (request, response) => {
+    const { path: filePath, originalPath } = request.query;
+    response.json(
+      await request.service.getCommitImage(request.target, {
+        hash: request.params.hash,
+        filePath: ValidationHelper.requireString(filePath, 'path'),
+        originalPath: originalPath || undefined,
+      }),
+    );
+  });
+
   // Scripts from the repository's .gitty file. A mono repo spans many folders, so has none.
   router.get('/scripts', async (request, response) => {
     if (request.repository.isMono) {
@@ -350,6 +363,18 @@ function createGitRouter(settings) {
     response.json({ diff });
   });
 
+  router.get('/stashes/:hash/image', async (request, response) => {
+    const { path: filePath, originalPath, untracked } = request.query;
+    response.json(
+      await request.service.getStashImage(request.target, {
+        hash: request.params.hash,
+        filePath: ValidationHelper.requireString(filePath, 'path'),
+        originalPath: originalPath || undefined,
+        untracked: untracked === 'true',
+      }),
+    );
+  });
+
   // A GET, as making a patch only reads the repository.
   router.get('/patch', async (request, response) => {
     const { source, hash, ref } = request.query;
@@ -366,6 +391,16 @@ function createGitRouter(settings) {
       ignoreWhitespace: ignoreWhitespace === 'true',
     });
     response.json({ diff, hash: git.hashDiff(diff) });
+  });
+
+  router.get('/image', async (request, response) => {
+    const { path: filePath, staged } = request.query;
+    response.json(
+      await request.service.getImage(request.target, {
+        filePath: ValidationHelper.requireString(filePath, 'path'),
+        staged: staged === 'true',
+      }),
+    );
   });
 
   // Git profiles, kept in the settings and written into the repository's own config.

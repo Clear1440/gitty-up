@@ -202,6 +202,17 @@ export function useCommitDiff(repositoryId, hash, file, { fullFile, ignoreWhites
   });
 }
 
+/** Both versions of an image a commit changed. `file` is `{ path, originalPath }`. */
+export function useCommitImage(repositoryId, hash, file) {
+  return useQuery({
+    queryKey: queryKeys.commitImage(repositoryId, hash, file),
+    queryFn: cancellable(({ signal }) =>
+      gitApi.getCommitImage(repositoryId, hash, file, { signal }),
+    ),
+    gcTime: DIFF_GC_MS,
+  });
+}
+
 /**
  * Open pull requests, with their reviews and checks where the host says. These change on
  * the host rather than here, so git actions leave them be.
@@ -272,6 +283,15 @@ export function useStashDiff(repositoryId, hash, file, { fullFile, ignoreWhitesp
   });
 }
 
+/** Both versions of an image in a stash. `file` is `{ path, originalPath, untracked }`. */
+export function useStashImage(repositoryId, hash, file) {
+  return useQuery({
+    queryKey: queryKeys.stashImage(repositoryId, hash, file),
+    queryFn: cancellable(({ signal }) => gitApi.getStashImage(repositoryId, hash, file, { signal })),
+    gcTime: DIFF_GC_MS,
+  });
+}
+
 /** What the repository's .gitty file offers to run. `found` is false when it has none. */
 export function useScripts(repositoryId) {
   return useQuery({
@@ -292,6 +312,15 @@ export function useConflict(repositoryId, path) {
     gcTime: 0,
     refetchOnWindowFocus: false,
     retry: false,
+  });
+}
+
+/** Both versions of an uncommitted image. `file` is `{ path, staged }`. */
+export function useImage(repositoryId, { path, staged }) {
+  return useQuery({
+    queryKey: queryKeys.image(repositoryId, { path, staged }),
+    queryFn: cancellable(({ signal }) => gitApi.getImage(repositoryId, { path, staged }, { signal })),
+    gcTime: DIFF_GC_MS,
   });
 }
 

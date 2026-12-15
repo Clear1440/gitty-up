@@ -26,6 +26,12 @@ export const gitApi = {
       { path, originalPath, fullFile, ignoreWhitespace },
       options,
     ),
+  /**
+   * Both versions of an image, as `{ before, after }`, each `{ type, size, data }` with
+   * base64 `data`, or null where there is none. `data` is null when it is too large to send.
+   */
+  getCommitImage: (id, hash, { path, originalPath }, options) =>
+    http.get(route(id, `/commits/${hash}/image`), { path, originalPath }, options),
   /** Its web page, as `{ url, hostName, remote, pushed }`, or null off any known host. */
   getCommitLink: (id, hash, options) =>
     http.get(route(id, `/commits/${hash}/link`), undefined, options),
@@ -58,6 +64,9 @@ export const gitApi = {
       { path, originalPath, untracked, fullFile, ignoreWhitespace },
       options,
     ),
+  /** Like `getCommitImage`, for a stash's image. */
+  getStashImage: (id, hash, { path, originalPath, untracked }, options) =>
+    http.get(route(id, `/stashes/${hash}/image`), { path, originalPath, untracked }, options),
   /** `source` is "commit" with `hash`, "stash" with `ref`, or "uncommitted". */
   createPatch: (id, { source, hash, ref }) => http.get(route(id, '/patch'), { source, hash, ref }),
   getScripts: (id, options) => http.get(route(id, '/scripts'), undefined, options),
@@ -67,6 +76,9 @@ export const gitApi = {
   stopScript: (id, runId) => http.post(route(id, `/scripts/runs/${runId}/stop`)),
   getDiff: (id, { path, staged, untracked, fullFile, ignoreWhitespace }, options) =>
     http.get(route(id, '/diff'), { path, staged, untracked, fullFile, ignoreWhitespace }, options),
+  /** Like `getCommitImage`, for an uncommitted image. */
+  getImage: (id, { path, staged }, options) =>
+    http.get(route(id, '/image'), { path, staged }, options),
   getConflict: (id, { path }, options) => http.get(route(id, '/conflict'), { path }, options),
   /** The git profile in use, and the identity and signing the next commit gets from it. */
   getProfile: (id, options) => http.get(route(id, '/profile'), undefined, options),

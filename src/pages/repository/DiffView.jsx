@@ -1,32 +1,33 @@
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useDiff } from '../../queries/git.js';
+import { useDiff, useImage } from '../../queries/git.js';
+import { ImageHelper } from '../../utils/ImageHelper.js';
 import { ListHelper } from '../../utils/ListHelper.js';
 import { SetHelper } from '../../utils/SetHelper.js';
 import { TextHelper } from '../../utils/TextHelper.js';
 import { DiffContent, DiffViewToggle, EmptyDiff, useDiffViewMode } from './diff/DiffContent.jsx';
+import { scrollToFirstChange } from './diff/changeRuns.js';
+import { DiffScroller } from './diff/DiffScroller.jsx';
 import { parseDiff, selectableIds } from './diff/diffRows.js';
+import { ImageDiff } from './diff/ImageDiff.jsx';
 import { useRepositoryContext } from './RepositoryContext.js';
 import styles from './DiffView.module.css';
 
 const NO_SELECTION = new Set();
 
-/** Lines left in view above the first change, to see where in the file it is. */
-const LINES_ABOVE = 3;
-
-/** Scrolls to the topmost hunk. Where that heads the diff, this is its very top. */
-function scrollToFirstHunk(scroller) {
-  const hunk = scroller.querySelector('[data-hunk]');
-  if (!hunk) {
-    scroller.scrollTop = 0;
-    return;
-  }
-  const top = hunk.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  const lineHeight = hunk.nextElementSibling?.offsetHeight ?? 0;
-  scroller.scrollTop += top - LINES_ABOVE * lineHeight;
+function ImageView({ file }) {
+  const { repository } = useRepositoryContext();
+  const query = useImage(repository.id, file);
+  return (
+    <div className={styles.column}>
+      <DiffScroller>
+        <ImageDiff query={query} />
+      </DiffScroller>
+    </div>
+  );
 }
 
-export function DiffView({ file }) {
+function TextDiffView({ file }) {
   const { repository, run, isBusy } = useRepositoryContext();
   const { view, changeView, fullFile, ignoreWhitespace } = useDiffViewMode();
   const { data, error, isPending } = useDiff(repository.id, file, { fullFile, ignoreWhitespace });
@@ -40,7 +41,7 @@ export function DiffView({ file }) {
   const scrollerRef = useRef(null);
   const isLoaded = data !== undefined;
   useLayoutEffect(() => {
-    if (isLoaded) scrollToFirstHunk(scrollerRef.current);
+    if (isLoaded) scrollToFirstChange(scrollerRef.current);
   }, [isLoaded, file?.path, file?.staged, fullFile]);
 
   // Tied to one exact diff, since line ids mean nothing in any other. None can be made
@@ -141,9 +142,12 @@ export function DiffView({ file }) {
           )}
         </div>
       )}
-      <div ref={scrollerRef} className={styles.scroller}>
-        {renderContent()}
-      </div>
+      <DiffScroller ref={scrollerRef}>{renderContent()}</DiffScroller>
     </div>
   );
+}
+
+/** What changed in an uncommitted file, to stage or discard. Images show as pictures. */
+export function DiffView({ file }) {
+  return ImageHelper.isImage(file?.path) ? <ImageView file={file} /> : <TextDiffView file={file} />;
 }

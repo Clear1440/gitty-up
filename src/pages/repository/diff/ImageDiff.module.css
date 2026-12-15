@@ -1,0 +1,56 @@
+/* Side by side where there is room, and one above the other in a narrow pane. */
+.versions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.version {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+}
+
+.caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.before {
+  color: var(--color-danger);
+  font-weight: var(--font-weight-semibold);
+}
+
+.after {
+  color: var(--color-success);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Grey squares, the same in every color scheme, as an image may be any color itself. */
+.image {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid var(--color-border);
+  background: repeating-conic-gradient(#8e8e8e 0% 25%, #b4b4b4 0% 50%) 0 0 / 16px 16px;
+}
+
+.image img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+}
+
+.notice {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
