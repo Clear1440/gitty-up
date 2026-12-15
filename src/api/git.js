@@ -124,7 +124,9 @@ export const gitApi = {
   revert: (id, { hash, keepMessage }) => http.post(route(id, '/revert'), { hash, keepMessage }),
   resetToCommit: (id, { hash, mode }) => http.post(route(id, '/reset'), { hash, mode }),
   abortOperation: (id) => http.post(route(id, '/operation/abort')),
-  continueOperation: (id) => http.post(route(id, '/operation/continue')),
+  /** `message` is for a merge or cherry-pick, which otherwise commits with git's own. */
+  continueOperation: (id, { message } = {}) =>
+    http.post(route(id, '/operation/continue'), { message }),
 
   // Working tree
   stage: (id, { paths } = {}) => http.post(route(id, '/stage'), { paths }),

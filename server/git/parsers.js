@@ -393,3 +393,16 @@ export function parseReflog(output, selector = 'HEAD') {
       };
     });
 }
+
+/**
+ * Takes out what git adds below a prepared message once it stops on conflicts: a commented
+ * list of the files, under a scissors line when commit.cleanup is set to that. Git only
+ * drops these when the message goes through an editor. The comment character can be
+ * configured, and other lines starting with it, such as "#12 Fix", are the user's.
+ */
+export function stripConflictNotes(message) {
+  return message
+    .replace(/^\S+ -+ >8 -+\n[\s\S]*$/m, '')
+    .replace(/^(\S+) Conflicts:\n(?:\1\t.*(?:\n|$))+/m, '')
+    .trim();
+}

@@ -1,7 +1,9 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { StorageHelper } from '../../utils/StorageHelper.js';
 
-const storageKey = (repositoryId) => `gitty-up.commit-draft.${repositoryId}`;
+const draftKey = (repositoryId) => `gitty-up.commit-draft.${repositoryId}`;
+/** Holds the edited message of a merge or cherry-pick, apart from the draft. */
+const operationKey = (repositoryId) => `gitty-up.operation-message.${repositoryId}`;
 
 // Kept here as well as in storage, so a draft still works when storage is blocked.
 const drafts = new Map();
@@ -12,16 +14,14 @@ function subscribe(listener) {
   return () => listeners.delete(listener);
 }
 
-function readDraft(repositoryId) {
-  if (!drafts.has(repositoryId)) {
-    drafts.set(repositoryId, StorageHelper.read(storageKey(repositoryId), ''));
-  }
-  return drafts.get(repositoryId);
+function read(key, fallback) {
+  if (!drafts.has(key)) drafts.set(key, StorageHelper.read(key, fallback));
+  return drafts.get(key);
 }
 
-function writeDraft(repositoryId, draft) {
-  drafts.set(repositoryId, draft);
-  StorageHelper.write(storageKey(repositoryId), draft);
+function write(key, value) {
+  drafts.set(key, value);
+  StorageHelper.write(key, value);
   listeners.forEach((listener) => listener());
 }
 
@@ -35,12 +35,44 @@ export function addToDraft(message, draft) {
 
 /** Puts an undone commit's message back in the commit box, even if the box isn't open. */
 export function restoreCommitMessage(repositoryId, message) {
-  writeDraft(repositoryId, addToDraft(message, readDraft(repositoryId)));
+  const key = draftKey(repositoryId);
+  write(key, addToDraft(message, read(key, '')));
 }
 
-/** A commit message that survives switching tabs and reloading the app. */
-export function useCommitDraft(repositoryId) {
-  const draft = useSyncExternalStore(subscribe, () => readDraft(repositoryId));
-  const setDraft = useCallback((text) => writeDraft(repositoryId, text), [repositoryId]);
-  return [draft, setDraft];
+/**
+ * The message to show for the merge or cherry-pick in progress: what the user made of it,
+ * or git's own until they change it. `edit` is `{ headHash, original, text }`, and one
+ * saved for an earlier operation no longer counts.
+ */
+export function operationMessageOf({ headHash, operationMessage }, edit) {
+  const isCurrent = edit?.headHash === headHash && edit?.original === operationMessage;
+  return isCurrent ? edit.text : operationMessage;
+}
+
+/**
+ * The commit box's message as `[message, setMessage, clearMessage]`, which survives
+ * switching tabs and reloading the app. During a merge or cherry-pick it starts as the
+ * message git prepared, and the user's own draft is kept for the commit after.
+ */
+export function useCommitDraft(repositoryId, status) {
+  const { headHash, operationMessage } = status;
+  const draft = useSyncExternalStore(subscribe, () => read(draftKey(repositoryId), ''));
+  const edit = useSyncExternalStore(subscribe, () => read(operationKey(repositoryId), null));
+
+  const setMessage = useCallback(
+    (text) => {
+      if (operationMessage) {
+        write(operationKey(repositoryId), { headHash, original: operationMessage, text });
+      } else {
+        write(draftKey(repositoryId), text);
+      }
+    },
+    [repositoryId, headHash, operationMessage],
+  );
+  const clearMessage = useCallback(() => {
+    if (operationMessage) write(operationKey(repositoryId), null);
+    else write(draftKey(repositoryId), '');
+  }, [repositoryId, operationMessage]);
+
+  return [operationMessage ? operationMessageOf(status, edit) : draft, setMessage, clearMessage];
 }

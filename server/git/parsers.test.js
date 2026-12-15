@@ -9,9 +9,30 @@ import {
   parseReflogSubject,
   parseStashes,
   parseStatus,
+  stripConflictNotes,
 } from './parsers.js';
 
 const nul = (...records) => `${records.join('\0')}\0`;
+
+describe('stripConflictNotes', () => {
+  it('takes out the list of conflicted files', () => {
+    expect(stripConflictNotes("Merge branch 'topic'\n\n# Conflicts:\n#\ta.txt\n#\tb c.txt\n")).toBe(
+      "Merge branch 'topic'",
+    );
+    expect(stripConflictNotes('Fix\n\n; Conflicts:\n;\ta.txt')).toBe('Fix');
+  });
+
+  it('takes out everything from a scissors line on', () => {
+    const notes = '# ------------------------ >8 ------------------------\n# Do not modify.\n#\n# Conflicts:\n#\ta.txt';
+    expect(stripConflictNotes(`Fix\n\nWhy.\n\n${notes}`)).toBe('Fix\n\nWhy.');
+  });
+
+  it("leaves the user's own lines, even those starting with #", () => {
+    expect(stripConflictNotes('#12 Fix\n\n# Notes\nConflicts: none')).toBe(
+      '#12 Fix\n\n# Notes\nConflicts: none',
+    );
+  });
+});
 
 describe('parseStatus', () => {
   it('tells an upstream that is gone from one that is there', () => {

@@ -7,6 +7,7 @@ import { MonoIdHelper } from '../utils/MonoIdHelper.js';
 import { TextHelper } from '../utils/TextHelper.js';
 import { mutationKeys, queryKeys } from './queryKeys.js';
 import { refreshTogether } from './refreshTogether.js';
+import { describeAllResolved } from './conflictProgress.js';
 import { statusQuery } from './git.js';
 import {
   recordAction,
@@ -269,7 +270,9 @@ export function useGitActions(repositoryId) {
         ? null
         : recordAction(repositoryId, name, input, context?.statusBefore, result);
       // Many actions run with no input, such as a plain push, and messages read from it.
-      const text = GIT_ACTIONS[name].success?.(input ?? {}, result);
+      const text =
+        describeAllResolved(name, input, context?.statusBefore) ??
+        GIT_ACTIONS[name].success?.(input ?? {}, result);
       if (text && step && OFFERS_UNDO.has(name)) {
         const key = `undo-${repositoryId}-${name}`;
         message.success({

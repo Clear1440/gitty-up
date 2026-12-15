@@ -27,6 +27,7 @@ import {
   parseStatus,
   parseTags,
   parseWorktrees,
+  stripConflictNotes,
 } from './parsers.js';
 import { findRemoteHost } from './hosts/index.js';
 import { buildPatch } from './patch.js';
@@ -160,7 +161,17 @@ export async function getStatus(repoPath) {
     runGit(repoPath, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']),
     getOperation(repoPath),
   ]);
-  return { ...parseStatus(output), operation };
+  // A revert can be left for the user to word, so only these come with a message to start from.
+  const operationMessage = ['merge', 'cherry-pick'].includes(operation)
+    ? await readPreparedMessage(repoPath)
+    : null;
+  return { ...parseStatus(output), operation, operationMessage };
+}
+
+/** The message git has ready for the merge, cherry-pick or revert in progress, or null. */
+async function readPreparedMessage(repoPath) {
+  const message = await readGitFile(await getGitDir(repoPath), 'MERGE_MSG');
+  return (message && stripConflictNotes(message)) || null;
 }
 
 /** The checked out branch's name, or null on a detached HEAD. */
@@ -1397,13 +1408,21 @@ export async function abortOperation(repoPath) {
   await runGit(repoPath, [operation, '--abort']);
 }
 
-export async function continueOperation(repoPath) {
+/**
+ * A merge, cherry-pick or revert finishes by committing, with `message` or else the one git
+ * prepared. A rebase keeps each commit's own message.
+ */
+export async function continueOperation(repoPath, { message } = {}) {
   const operation = await requireOperation(repoPath);
-  await reportingConflicts(repoPath, () =>
-    // A merge, cherry-pick or revert finishes by committing, with the message git prepared.
-    runGit(repoPath, operation === 'rebase' ? ['rebase', '--continue'] : ['commit', '--no-edit']),
-  );
+  const args =
+    operation === 'rebase'
+      ? ['rebase', '--continue']
+      : ['commit', ...messageArgs(message?.trim() || (await readPreparedMessage(repoPath)))];
+  await reportingConflicts(repoPath, () => runGit(repoPath, args));
 }
+
+/** How `git commit` takes `message`, or keeps the one it has when there is none. */
+const messageArgs = (message) => (message ? ['--message', message] : ['--no-edit']);
 
 export async function stage(repoPath, { paths } = {}) {
   await runGitOnPaths(repoPath, ['add', '--all', ...(paths ? ['--', ...paths] : [])]);
@@ -1645,10 +1664,11 @@ export async function commit(repoPath, { message, amend = false, stageAll = fals
   if (!trimmed && !canReuseMessage) throw ApiError.badRequest('A commit message is required.');
 
   if (stageAll) await stage(repoPath);
+  const prepared = !trimmed && !amend ? await readPreparedMessage(repoPath) : null;
   await runGit(repoPath, [
     'commit',
     ...(amend ? ['--amend'] : []),
-    ...(trimmed ? ['--message', trimmed] : ['--no-edit']),
+    ...messageArgs(trimmed || prepared),
   ]);
 }
 

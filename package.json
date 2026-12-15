@@ -18,6 +18,7 @@
     "dev:client": "vite",
     "build": "vite build",
     "start": "node server/index.js",
+    "demo": "npm run build && node scripts/demo.js",
     "test": "vitest run",
     "lint": "eslint .",
     "desktop": "npm run build && electron .",

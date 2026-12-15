@@ -57,7 +57,7 @@ export function CommitPanel({ onClean }) {
   const queryClient = useQueryClient();
   const { state: navigationState } = useLocation();
   const inputRef = useRef(null);
-  const [draft, setDraft] = useCommitDraft(repository.id);
+  const [draft, setDraft, clearDraft] = useCommitDraft(repository.id, status);
   // While amending, the box holds the previous commit's message, apart from the draft.
   const [amending, setAmending] = useState(null);
   const amend = Boolean(amending);
@@ -127,7 +127,7 @@ export function CommitPanel({ onClean }) {
     if (committed) {
       // An amend leaves the draft alone, as it was written for a commit still to come.
       if (amend) setAmending(null);
-      else setDraft('');
+      else clearDraft();
       setStageAllChoice(null);
 
       if (pushAfterCommit) {
