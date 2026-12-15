@@ -2,8 +2,10 @@ import { ApiError } from '../errors.js';
 import { groupIdsOf } from '../store/repositoryStore.js';
 import { AsyncHelper } from '../utils/AsyncHelper.js';
 import { TextHelper } from '../utils/TextHelper.js';
+import { FindByHash, FindByTime } from './commitPosition.js';
 import { GitRefHelper } from './GitRefHelper.js';
 import * as git from './gitService.js';
+import { GraphLanes } from './graphLanes.js';
 import { MonoIdHelper } from './MonoIdHelper.js';
 import {
   assignPrefixes,
@@ -11,6 +13,7 @@ import {
   mergeBranches,
   mergeStatuses,
   toMonoCommit,
+  toMonoHash,
 } from './monoMerge.js';
 import { GIT_CONCURRENCY } from './runGit.js';
 
@@ -377,26 +380,84 @@ export async function openPullRequest() {
 }
 
 /**
- * Lists commits from every member, newest first. All branches means all shared branches,
- * as the mono repo has no others. Each page merges from the start, because where one
- * page ends in a member's history depends on all the others.
+ * Which commits of each member a history takes in. All branches means all shared branches,
+ * as the mono repo has no others.
  */
+function memberHistory(ref, branches) {
+  if (ref) return { ref };
+  return {
+    revisions: [
+      'HEAD',
+      ...branches.local.map(({ name }) => GitRefHelper.toLocalRef(name)),
+      ...branches.remote.map(({ name }) => GitRefHelper.toRemoteRef(name)),
+    ],
+  };
+}
+
+/**
+ * The first `limit` commits of every member as one list, or all of them without a limit,
+ * each only as `{ member, hash, parents, date }`. Where a commit sits among the others
+ * depends on every member's history, so placing any of them starts from the top.
+ */
+async function listPlaces(mono, history, limit) {
+  const lists = await readEach(mono.members, async (member) => {
+    const places = [];
+    await git.walkHistory(member.path, { ...history, limit }, ({ hash, parents, date }) => {
+      places.push({
+        member,
+        hash: toMonoHash(member, hash),
+        parents: parents.map((parent) => toMonoHash(member, parent)),
+        date,
+      });
+    });
+    return places;
+  });
+  return interleaveCommits(lists).slice(0, limit);
+}
+
+/** Lists commits from every member, newest first. */
 export async function getCommits(mono, { ref, limit = 100, skip = 0 } = {}) {
   const branches = await getBranches(mono);
-  const revisions = [
-    'HEAD',
-    ...branches.local.map(({ name }) => GitRefHelper.toLocalRef(name)),
-    ...branches.remote.map(({ name }) => GitRefHelper.toRemoteRef(name)),
-  ];
+  const history = memberHistory(ref, branches);
+  // Placing the commits first means only the ones on the page are read in full.
+  const places = await listPlaces(mono, history, skip + limit);
+  const countOf = (member, list) => list.filter((place) => place.member === member).length;
 
   const lists = await readEach(mono.members, async (member) => {
+    const count = countOf(member, places.slice(skip));
+    if (count === 0) return [];
     const commits = await git.getCommits(member.path, {
-      ...(ref ? { ref } : { revisions }),
-      limit: skip + limit,
+      ...history,
+      limit: count,
+      skip: countOf(member, places.slice(0, skip)),
     });
     return commits.map((commit) => toMonoCommit(member, commit, branches));
   });
-  return interleaveCommits(lists).slice(skip, skip + limit);
+  return interleaveCommits(lists);
+}
+
+export async function getGraphLanes(mono, { ref, skip = 0 } = {}) {
+  const lanes = new GraphLanes();
+  const history = memberHistory(ref, await getBranches(mono));
+  for (const { hash, parents } of await listPlaces(mono, history, skip)) lanes.pass(hash, parents);
+  return lanes.toJSON();
+}
+
+/** A branch or tag is on a commit in each member. This finds the newest of them. */
+export async function locateCommit(mono, { ref, time, branch, tag } = {}) {
+  let search;
+  if (time !== undefined) {
+    search = new FindByTime(time);
+  } else {
+    const hashes = await readEach(mono.members, async (member) => {
+      const hash = await git.resolveLabel(member.path, { branch, tag });
+      return hash && toMonoHash(member, hash);
+    });
+    search = new FindByHash(hashes.filter(Boolean));
+  }
+  const history = memberHistory(ref, await getBranches(mono));
+  (await listPlaces(mono, history)).some((place, index) => search.pass(place, index));
+  return search.result;
 }
 
 export async function getCommitDetails(mono, monoHash) {

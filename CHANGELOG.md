@@ -8,6 +8,16 @@ version's section.
 
 ### Changed
 
+- **Go to any date, however old the repository.** Going to a date used to stop after 5,000
+  commits. It now goes straight there and loads only the commits around it, with newer and
+  older ones loading as you scroll either way. **Newest commits** takes you back to the top.
+  Picking a branch or tag in the sidebar finds it the same way, where it used to give up after
+  2,000 commits.
+- **Long histories stay quick.** Only the commits near the view are drawn, however many are
+  loaded.
+- **The full file opens at its first change** in the uncommitted changes, rather than at the top
+  of the file. In any diff too long to show whole, the part shown is now the one with the first
+  change in it.
 - **Creating a tag is easier to find.** The **+** on the sidebar's Tags heading, and **Create
   tag…** in the menu beside **Branch** in the toolbar, tag the checked out commit. As before,
   right-click any other commit in the history to tag it, tick the box in the dialog to push the

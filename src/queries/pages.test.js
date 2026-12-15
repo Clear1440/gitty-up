@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readPages, splitIntoPages } from './pages.js';
+import { pagesAround, readPages, splitIntoPages } from './pages.js';
 
 /** A list of `total` numbers, answered `{ limit, skip }` at a time as the server does. */
 function fakeServer(total) {
@@ -20,7 +20,34 @@ describe('splitIntoPages', () => {
   });
 });
 
+describe('pagesAround', () => {
+  it('takes the page the item is on and one either side', () => {
+    expect(pagesAround(40_250, 100)).toEqual({ start: 40_100, pageCount: 3 });
+    expect(pagesAround(200, 100)).toEqual({ start: 100, pageCount: 3 });
+  });
+
+  it('starts at the top when there is nothing above', () => {
+    expect(pagesAround(99, 100)).toEqual({ start: 0, pageCount: 2 });
+    expect(pagesAround(100, 100)).toEqual({ start: 0, pageCount: 3 });
+  });
+});
+
 describe('readPages', () => {
+  it('can start partway down the list', async () => {
+    const fetchBatch = fakeServer(1_000);
+
+    const { pages, pageParams } = await readPages(fetchBatch, {
+      start: 700,
+      pageCount: 2,
+      pageSize: 100,
+      maxPerRequest: 500,
+    });
+
+    expect(fetchBatch).toHaveBeenCalledWith({ limit: 200, skip: 700 });
+    expect(pages.map((page) => page[0])).toEqual([700, 800]);
+    expect(pageParams).toEqual([700, 800]);
+  });
+
   it('reads many pages in one request', async () => {
     const fetchBatch = fakeServer(1_000);
 
