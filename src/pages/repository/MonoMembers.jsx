@@ -9,8 +9,9 @@ import { TextHelper } from '../../utils/TextHelper.js';
 import { useRepositoryContext } from './RepositoryContext.js';
 import styles from './MonoMembers.module.css';
 
-function describeLeftOut({ branch, missing, canJoin }, monoBranch) {
+function describeLeftOut({ branch, missing, canJoin, hotswappedTo }, monoBranch) {
   if (missing) return 'Not on this machine';
+  if (hotswappedTo) return `Hotswapped into ${hotswappedTo}`;
   const place = branch ? `On ${branch}` : 'Detached HEAD';
   return canJoin ? place : `${place}, and has no ${monoBranch} branch`;
 }

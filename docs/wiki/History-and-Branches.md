@@ -48,7 +48,8 @@ In the branch list:
 
 - **Click** a branch to scroll the history to it.
 - **Double-click** to check it out. Double-clicking the remote branch that your current branch
-  tracks, or one with the same name, pulls it.
+  tracks, or one with the same name, pulls it. One checked out in another worktree is
+  [previewed here](Stashes-Tags-and-Worktrees.md#hotswap-a-worktree).
 - **Right-click** for everything else. The labels in the history have the same menu.
 
 The box above the list filters it. The buttons beside the box hide branches whose remote branch is

@@ -33,12 +33,6 @@
   cursor: pointer;
 }
 
-/* The one open here can't be opened again, but still reads as an ordinary row. */
-.button:disabled {
-  color: var(--color-text);
-  cursor: default;
-}
-
 .icon {
   flex: none;
   color: var(--color-text-muted);

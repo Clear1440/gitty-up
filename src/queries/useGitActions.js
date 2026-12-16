@@ -24,6 +24,10 @@ const MULTILINE = { whiteSpace: 'pre-line' };
 const inRepositories = (count = 0) =>
   count > 1 ? ` in ${TextHelper.countOf(count, 'repository', 'repositories')}` : '';
 
+/** Says when a hotswap changed what has to be installed, as the installed packages stay put. */
+const dependencyNote = ({ changedDependencyFiles: files }) =>
+  files?.length > 0 ? `. Dependencies may differ: ${TextHelper.joinWithAnd(files)} changed` : '';
+
 /** Every git action the UI can run, with the message shown when it succeeds. */
 const GIT_ACTIONS = {
   fetch: { run: gitApi.fetch, title: 'Fetch', success: () => 'Fetched from all remotes' },
@@ -233,6 +237,29 @@ const GIT_ACTIONS = {
     title: 'Prune worktrees',
     success: () => 'Cleared away missing worktrees',
   },
+  hotswapIn: {
+    run: gitApi.hotswapIn,
+    title: 'Hotswap',
+    blockedTitle: ({ name }) => `Can't hotswap ${name}`,
+    success: ({ name, mode }, result) =>
+      `${mode === 'takeover' ? 'Took over the branch of' : 'Previewing'} ${name}${dependencyNote(result)}`,
+  },
+  hotswapRefresh: {
+    run: gitApi.hotswapRefresh,
+    title: 'Refresh preview',
+    blockedTitle: ({ name }) => `Can't refresh from ${name}`,
+    success: ({ name }, result) => `Refreshed the preview of ${name}${dependencyNote(result)}`,
+  },
+  hotswapOut: {
+    run: gitApi.hotswapOut,
+    title: 'Swap back',
+    blockedTitle: () => "Can't swap back yet",
+    // Work that couldn't go back on its branch is explained by whoever ran this instead.
+    success: (_input, result) =>
+      result.detachedReason
+        ? null
+        : `Swapped back to ${result.restoredBranch ?? result.restoredCommit.slice(0, 7)}${dependencyNote(result)}`,
+  },
   applyPatch: {
     run: gitApi.applyPatch,
     title: 'Apply patch',
@@ -248,6 +275,9 @@ const GIT_ACTIONS = {
 };
 
 const partialKey = (repositoryId, name) => `partial-${repositoryId}-${name}`;
+
+/** Actions that change two working trees, which can each have a tab open. */
+const TOUCHES_OTHER_TABS = new Set(['hotswapIn', 'hotswapRefresh', 'hotswapOut']);
 
 /** Actions that run without asking first, as their toast offers to take them back. */
 const OFFERS_UNDO = new Set(['discard', 'discardLines']);
@@ -321,7 +351,7 @@ export function useGitActions(repositoryId) {
       // A retry that worked has dealt with whatever this action last left unfinished.
       notification.destroy(partialKey(repositoryId, name));
     },
-    onError: (error, { name, isUndo, handledCodes = [] }) => {
+    onError: (error, { name, input, isUndo, handledCodes = [] }) => {
       // A failed merge or pull can still have moved things, so earlier steps may no longer apply.
       if (!isUndo) recordFailedAction(repositoryId, name);
       const { title } = GIT_ACTIONS[name];
@@ -342,6 +372,14 @@ export function useGitActions(repositoryId) {
           // There is a step left to take, so this stays until it has been read.
           duration: 0,
         });
+      } else if (error.code === 'HOTSWAP_BLOCKED') {
+        // It held off to protect a file, so this must not read as something breaking. It
+        // stays until it has been read, as it says what to do.
+        notification.warning({
+          title: GIT_ACTIONS[name].blockedTitle(input ?? {}),
+          description: error.message,
+          duration: 0,
+        });
       } else {
         notification.error({ title: `${title} failed`, description: error.message });
       }
@@ -351,11 +389,12 @@ export function useGitActions(repositoryId) {
     // repository list is only shown on the repositories page, which rereads it on opening,
     // so it is just marked stale: rereading it runs git in every linked repository.
     // With more actions queued, the last of them does this for them all.
-    onSettled: () => {
+    onSettled: (_result, _error, { name }) => {
       const isSuperseded = () => queryClient.isMutating({ mutationKey }) > 1;
       if (isSuperseded()) return undefined;
+      const refreshKey = TOUCHES_OTHER_TABS.has(name) ? queryKeys.allRepositories() : affectedKey;
       return Promise.all([
-        refreshTogether(queryClient, affectedKey, { isSuperseded }),
+        refreshTogether(queryClient, refreshKey, { isSuperseded }),
         queryClient.invalidateQueries({
           queryKey: queryKeys.repositoryList(),
           refetchType: 'none',

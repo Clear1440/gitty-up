@@ -88,6 +88,10 @@
   white-space: nowrap;
 }
 
+.swapped {
+  margin: 0 0 0 var(--space-1);
+}
+
 .changes {
   flex: none;
   color: var(--color-file-modified);

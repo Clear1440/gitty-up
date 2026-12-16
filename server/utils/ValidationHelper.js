@@ -21,6 +21,15 @@ export class ValidationHelper {
     return ValidationHelper.requireString(value, name).trim();
   }
 
+  /** One of `choices`, or undefined when the field was left out or null. */
+  static optionalChoice(value, name, choices) {
+    if (value === undefined || value === null) return undefined;
+    if (!choices.includes(value)) {
+      throw ApiError.badRequest(`"${name}" must be one of ${choices.join(', ')}.`);
+    }
+    return value;
+  }
+
   /** A non-empty list of file paths. */
   static requirePaths(paths) {
     const isValid =

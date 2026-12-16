@@ -5,9 +5,13 @@ import {
 } from '@ant-design/icons';
 import { Button, Tag } from 'antd';
 import clsx from 'clsx';
+import { useNavigate } from 'react-router';
 import { MenuRow } from '../../components/MenuRow.jsx';
 import { TreeIcon } from '../../components/TreeIcon.jsx';
+import { paths } from '../../paths.js';
 import { CommitHelper } from './CommitHelper.js';
+import { HotswapHelper } from './HotswapHelper.js';
+import { useRepositoryContext } from './RepositoryContext.js';
 import { useWorktreeActions } from './useWorktreeActions.jsx';
 import styles from './WorktreeList.module.css';
 
@@ -17,14 +21,40 @@ function WorktreeIcon({ worktree }) {
   return <TreeIcon className={styles.icon} />;
 }
 
-function describe(worktree) {
+/** What a double click does, for the tooltip. */
+const DOUBLE_CLICK_HINTS = {
+  open: 'Double-click to open it in a tab',
+  swapIn: 'Double-click to preview it here',
+  refresh: 'Previewed here. Double-click to refresh',
+  swapOut: 'Double-click to swap back',
+};
+
+function describe(worktree, { isSource, isHost, hotswap }) {
+  if (isHost) return HotswapHelper.parkedName(hotswap);
+  // Taking a branch over leaves its worktree on no branch until it is given back.
+  if (isSource && hotswap.source.branch) return hotswap.source.branch;
   if (worktree.branch) return worktree.branch;
   return `detached at ${CommitHelper.shortHash(worktree.head)}`;
 }
 
 function WorktreeRow({ worktree, actions }) {
+  const navigate = useNavigate();
+  const { repository, status } = useRepositoryContext();
+  const { hotswap } = status;
   const items = actions.menuItems(worktree);
-  const canOpen = !worktree.isCurrent && !worktree.prunable;
+  const isSource = HotswapHelper.isSource(status, worktree.path);
+  const isHost = worktree.isMain && HotswapHelper.isSwapped(status);
+
+  // The same as clicking its branch. One on no branch has nothing to go to.
+  const branch = isHost
+    ? hotswap.parked.branch
+    : isSource
+      ? hotswap.source.branch
+      : worktree.branch;
+  const focus = () => {
+    if (!branch) return;
+    navigate(paths.focusBranch(repository.id, branch), { state: { focusBranch: Date.now() } });
+  };
 
   return (
     <MenuRow
@@ -40,18 +70,28 @@ function WorktreeRow({ worktree, actions }) {
           worktree.path,
           worktree.lockReason && `Locked: ${worktree.lockReason}`,
           worktree.prunable && 'Its folder is gone. Prune to clear it away.',
-          canOpen && 'Click to open it in a tab',
+          DOUBLE_CLICK_HINTS[HotswapHelper.worktreeAction(status, worktree)],
         ]
           .filter(Boolean)
           .join('\n')}
-        disabled={!canOpen}
-        onClick={() => actions.open(worktree.path)}
+        onClick={focus}
+        onDoubleClick={() => actions.activate(worktree)}
       >
         <WorktreeIcon worktree={worktree} />
         <span className={styles.text}>
           <span className={styles.name}>{worktree.name}</span>
-          <span className={styles.meta}>{describe(worktree)}</span>
+          <span className={styles.meta}>{describe(worktree, { isSource, isHost, hotswap })}</span>
         </span>
+        {isSource && (
+          <Tag color="processing" className={styles.tag}>
+            {hotswap.mode === 'preview' ? 'previewing' : 'swapped'}
+          </Tag>
+        )}
+        {isHost && (
+          <Tag color="gold" className={styles.tag}>
+            parked
+          </Tag>
+        )}
         {worktree.isMain && <Tag className={styles.tag}>main</Tag>}
         {worktree.locked && <LockOutlined className={styles.icon} aria-label="Locked" />}
         {worktree.prunable && (

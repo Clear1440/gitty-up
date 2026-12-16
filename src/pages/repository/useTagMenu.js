@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router';
 import { paths } from '../../paths.js';
 import { useRemotes, useTags } from '../../queries/git.js';
 import { useCopyToClipboard } from '../../utils/useCopyToClipboard.js';
+import { HotswapHelper } from './HotswapHelper.js';
 import { useRepositoryContext } from './RepositoryContext.js';
 import { StatusHelper } from './StatusHelper.js';
 import { TagHelper } from './TagHelper.js';
@@ -18,6 +19,7 @@ export function useTagMenu(name, { show = false } = {}) {
   const { data: remoteOptions } = useRemotes(repository.id);
   const copy = useCopyToClipboard();
   const blocked = StatusHelper.isBlocked(status, isBusy);
+  const isSwapped = HotswapHelper.isSwapped(status);
 
   const tag = TagHelper.find(tags, name);
   const remote = remoteOptions?.defaultRemote ?? null;
@@ -39,8 +41,12 @@ export function useTagMenu(name, { show = false } = {}) {
     {
       key: 'checkout',
       label: 'Check out (detached)',
-      title: tag ? `Checks out ${tag.commit}, on no branch` : undefined,
-      disabled: !tag || blocked,
+      title: isSwapped
+        ? HotswapHelper.SWAP_BACK_FIRST
+        : tag
+          ? `Checks out ${tag.commit}, on no branch`
+          : undefined,
+      disabled: !tag || blocked || isSwapped,
       onClick: () => run('checkoutCommit', { hash: tag.hash, shortHash: tag.commit }),
     },
     {

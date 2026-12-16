@@ -1,4 +1,3 @@
-import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,6 +29,13 @@ import {
   stripConflictNotes,
 } from './parsers.js';
 import { findRemoteHost } from './hosts/index.js';
+import {
+  assertNotHotswapped,
+  assertNotInHotswap,
+  assertNotParked,
+  getHotswapStatus,
+  locateGitDir,
+} from './hotswapState.js';
 import { buildPatch } from './patch.js';
 import {
   canCreatePullRequests,
@@ -157,15 +163,16 @@ async function requireOperation(repoPath) {
 }
 
 export async function getStatus(repoPath) {
-  const [output, operation] = await Promise.all([
+  const [output, operation, hotswap] = await Promise.all([
     runGit(repoPath, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']),
     getOperation(repoPath),
+    getHotswapStatus(repoPath),
   ]);
   // A revert can be left for the user to word, so only these come with a message to start from.
   const operationMessage = ['merge', 'cherry-pick'].includes(operation)
     ? await readPreparedMessage(repoPath)
     : null;
-  return { ...parseStatus(output), operation, operationMessage };
+  return { ...parseStatus(output), operation, operationMessage, hotswap };
 }
 
 /** The message git has ready for the merge, cherry-pick or revert in progress, or null. */
@@ -594,6 +601,10 @@ export async function locateCommit(repoPath, { time, branch, tag, ...history } =
   return search.result;
 }
 
+/**
+ * What the repositories page shows about a repository. `hotswappedTo` names the working
+ * tree swapped into it, if any.
+ */
 export async function getSummary(repoPath) {
   const [status, commits, branches, remoteUrl, isWorktree] = await Promise.all([
     getStatus(repoPath),
@@ -617,24 +628,16 @@ export async function getSummary(repoPath) {
     lastCommit: commits[0] ?? null,
     remoteUrl,
     isWorktree,
+    hotswappedTo: status.hotswap.isHost ? status.hotswap.source.worktreeName : null,
   };
 }
 
 /**
  * Whether the folder is a working tree added with `git worktree add`, rather than a
- * repository's main one. Its .git is a file naming a folder in the main repository, and
- * that folder has a commondir file. A submodule's .git is a file too, but without one.
+ * repository's main one.
  */
 export async function isLinkedWorktree(repoPath) {
-  try {
-    const text = await fs.readFile(path.join(repoPath, '.git'), 'utf8');
-    const gitDir = /^gitdir:\s*(.+)$/m.exec(text)?.[1]?.trim();
-    if (!gitDir) return false;
-    return await FileSystemHelper.exists(path.join(path.resolve(repoPath, gitDir), 'commondir'));
-  } catch {
-    // A main working tree's .git is a folder, which cannot be read as a file.
-    return false;
-  }
+  return (await locateGitDir(repoPath)).isLinked;
 }
 
 /** The repository's tags, newest first, with the commit each points at. */
@@ -1040,6 +1043,9 @@ export async function push(
 
 export async function checkout(repoPath, { branch, remote = false }) {
   assertRef(branch);
+  await assertNotHotswapped(repoPath, 'checking out another branch');
+  // Only the main working tree is kept from switching, but any of them could take the branch.
+  if (!remote) await assertNotParked(repoPath, branch, 'checking it out here');
   if (!remote) {
     await runGit(repoPath, ['switch', branch]);
     return;
@@ -1049,6 +1055,7 @@ export async function checkout(repoPath, { branch, remote = false }) {
   const target = branches.remote.find((candidate) => candidate.name === branch);
   if (!target) throw ApiError.badRequest(`Unknown remote branch: ${branch}`);
 
+  await assertNotParked(repoPath, target.localName, 'checking it out here');
   const hasLocalCopy = branches.local.some((candidate) => candidate.name === target.localName);
   await runGit(
     repoPath,
@@ -1059,6 +1066,7 @@ export async function checkout(repoPath, { branch, remote = false }) {
 export async function createBranch(repoPath, { name, startPoint = 'HEAD', switchTo = true }) {
   await assertValidBranchName(repoPath, name);
   assertRef(startPoint);
+  if (switchTo) await assertNotHotswapped(repoPath, 'switching to a new branch');
   await runGit(
     repoPath,
     switchTo ? ['switch', '--create', name, startPoint] : ['branch', name, startPoint],
@@ -1084,6 +1092,7 @@ export async function renameBranch(
   assertRef(name);
   await assertValidBranchName(repoPath, newName);
   if (name === newName) return;
+  await assertNotInHotswap(repoPath, name, 'renaming it');
   const { local } = await listBranchRefs(repoPath);
   const branch = local.find((candidate) => candidate.name === name);
   if (!branch) throw ApiError.badRequest(`There is no local branch named ${name}.`);
@@ -1156,6 +1165,7 @@ export async function renameUpstream(repoPath, { name }) {
 /** With `deleteRemote`, also deletes the branch's upstream, once the local branch is gone. */
 export async function deleteBranch(repoPath, { name, force = false, deleteRemote = false }) {
   assertRef(name);
+  await assertNotInHotswap(repoPath, name, 'deleting it');
   // Read first, as git forgets the upstream along with the branch.
   const upstream = deleteRemote ? await findLiveUpstream(repoPath, name) : null;
   // Checked before the local branch goes, so a refusal leaves everything as it was.
@@ -1385,6 +1395,7 @@ export async function merge(repoPath, { branch, noFastForward = false }) {
  */
 export async function mergeInto(repoPath, { target, noFastForward = false }) {
   assertRef(target);
+  await assertNotHotswapped(repoPath, 'merging into another branch');
   const { branch: source } = await getStatus(repoPath);
   if (!source) throw ApiError.gitFailure('Check out a branch before merging it into another.');
   await assertNotBehind(repoPath, [source, target]);
@@ -1680,6 +1691,7 @@ async function assertNoOperation(repoPath, doing) {
 /** Checks out a commit on its own, without a branch. */
 export async function checkoutCommit(repoPath, { hash }) {
   assertCommitHash(hash);
+  await assertNotHotswapped(repoPath, 'checking out a commit');
   await runGit(repoPath, ['switch', '--detach', hash]);
 }
 
@@ -1929,24 +1941,6 @@ export async function getStashImage(
 // Worktrees
 
 /**
- * Compares folders the way the file system does: Windows ignores case and slash style, and
- * a symlinked folder is the folder it points to, as git names it (on macOS, /var is
- * /private/var). A folder that no longer exists is compared as written.
- */
-function samePath(a, b) {
-  const normalize = (folder) => {
-    let resolved = path.resolve(folder);
-    try {
-      resolved = realpathSync.native(resolved);
-    } catch {
-      // Gone, such as a worktree whose folder was deleted: git still lists it.
-    }
-    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-  };
-  return normalize(a) === normalize(b);
-}
-
-/**
  * Every working tree of the repository, the main one first. `isCurrent` marks the one
  * at `repoPath`, and `name` is its folder's name. `parent` is the main working tree's
  * own folder, where new ones go by default, beside it.
@@ -1960,17 +1954,17 @@ export async function getWorktrees(repoPath) {
       // Git prints forward slashes everywhere, which Windows folders are shown without.
       path: path.resolve(worktree.path),
       name: path.basename(worktree.path),
-      isCurrent: samePath(worktree.path, repoPath),
+      isCurrent: FileSystemHelper.isSame(worktree.path, repoPath),
     }));
 }
 
 /** One of the repository's own working trees, so nothing else on disk can be touched. */
-async function requireWorktree(repoPath, folder) {
+export async function requireWorktree(repoPath, folder) {
   if (typeof folder !== 'string' || !folder.trim()) {
     throw ApiError.badRequest('"path" must be a working tree folder.');
   }
   const worktree = (await getWorktrees(repoPath)).find((candidate) =>
-    samePath(candidate.path, folder),
+    FileSystemHelper.isSame(candidate.path, folder),
   );
   if (!worktree) throw ApiError.badRequest(`${folder} is not a working tree of this repository.`);
   return worktree;
@@ -2000,6 +1994,7 @@ export async function addWorktree(repoPath, { folder, branch, newBranch, startPo
     const remote = (await listBranchRefs(repoPath)).remote.find(({ name }) => name === branch);
     // Checking out a remote branch by its local name makes git set up tracking.
     const local = remote?.localName;
+    await assertNotParked(repoPath, local ?? branch, 'checking it out elsewhere');
     args =
       local && !(await hasLocalBranch(repoPath, local))
         ? ['--track', '-b', local, '--', target, branch]
@@ -2018,6 +2013,10 @@ export async function removeWorktree(repoPath, { folder, force = false }) {
   if (worktree.isMain) throw ApiError.badRequest('The main working tree cannot be removed.');
   if (worktree.isCurrent) {
     throw ApiError.badRequest('Open another working tree to remove this one.');
+  }
+  const hotswap = await getHotswapStatus(repoPath);
+  if (hotswap.active && FileSystemHelper.isSame(hotswap.source.worktreePath, worktree.path)) {
+    throw ApiError.badRequest(`${worktree.name} is hotswapped in. Swap back before removing it.`);
   }
   try {
     await runGit(repoPath, [
@@ -2348,3 +2347,6 @@ export async function unresolveConflict(repoPath, { filePath }) {
 
 /** Which git profile the repository is on, and the identity and signing that gives it. */
 export { applyProfile, getProfile } from './profiles.js';
+
+export { refreshHotswapPreview, swapInWorktree, swapOutWorktree } from './hotswap.js';
+export { assertNotHotswapped, getHotswapStatus } from './hotswapState.js';

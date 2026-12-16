@@ -8,10 +8,27 @@ version's section.
 
 ### Added
 
+- **Hotswap a worktree into the main folder**, to run and try its code with the dependencies and
+  settings you already have there. Double-click a worktree, or its branch, to preview it. Your own
+  branch and uncommitted changes are parked, staged or not, and **Swap back** returns them exactly
+  as they were. **Refresh** brings in what the worktree has changed since.
+- **Take over its branch here**, in the same menus, checks the branch out in the main folder as
+  well, to commit and push from there. Swapping back returns it to its worktree.
+- **Edits made during a hotswap are never dropped unasked.** Swapping back offers to carry them over
+  to the worktree or discard them.
+- **Choose whose `.env` to run with.** When a worktree's `.env` files differ from yours, a hotswap
+  asks whether to keep yours or use the worktree's. Yours always come back when you swap back, and
+  never end up in a commit on a branch that tracks them.
 - **Stash across a mono repo.** Stashing sets aside the changes in every repository that has some, as
   one stash you can look through, apply, pop or delete together, or one repository at a time. A pop
   that conflicts anywhere keeps the whole stash, and restoring onto another branch asks first.
   Stashes in only one repository stay in that repository's own tab.
+
+### Changed
+
+- **Clicking a worktree shows its branch in the history**, as clicking a branch does. It used to open
+  the worktree in a tab, which is now in its menu. From a worktree's own tab, double-clicking another
+  still opens it.
 
 ### Fixed
 

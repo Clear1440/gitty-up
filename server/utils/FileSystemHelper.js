@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -11,6 +12,24 @@ export class FileSystemHelper {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Compares folders the way the file system does: Windows ignores case and slash style, and
+   * a symlinked folder is the folder it points to, as git names it (on macOS, /var is
+   * /private/var). A folder that no longer exists is compared as written.
+   */
+  static isSame(a, b) {
+    const normalize = (folder) => {
+      let resolved = path.resolve(folder);
+      try {
+        resolved = realpathSync.native(resolved);
+      } catch {
+        // Gone, such as a worktree whose folder was deleted: git still lists it.
+      }
+      return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    };
+    return normalize(a) === normalize(b);
   }
 
   /** Whether a folder is the top of a git working tree, going by its .git entry. */
