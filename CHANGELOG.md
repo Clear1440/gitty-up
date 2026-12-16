@@ -6,6 +6,8 @@ version's section.
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-16
+
 ### Added
 
 - **Hotswap a worktree into the main folder**, to run and try its code with the dependencies and
