@@ -10,7 +10,7 @@ const stash = (hash, base, message = hash) => ({
   ref: `stash@{${hash}}`,
 });
 
-const groupStash = (hash, bases) => ({ hash, parents: bases, isGroup: true, message: hash });
+const monoStash = (hash, bases) => ({ hash, parents: bases, repositories: [], message: hash });
 
 describe('interleaveStashes', () => {
   const commits = [commit('c3', ['c2']), commit('c2', ['c1']), commit('c1')];
@@ -32,14 +32,14 @@ describe('interleaveStashes', () => {
     expect(interleaveStashes(commits, [stash('s9', 'elsewhere')])).toEqual(commits);
   });
 
-  it('joins a grouped stash to the newest loaded commit it was made on', () => {
-    const rows = interleaveStashes(commits, [groupStash('g1', ['c1', 'elsewhere', 'c2'])]);
+  it('joins a stash across repositories to the newest loaded commit it was made on', () => {
+    const rows = interleaveStashes(commits, [monoStash('g1', ['c1', 'elsewhere', 'c2'])]);
     expect(rows.map(({ hash }) => hash)).toEqual(['c3', 'stash:g1', 'c2', 'c1']);
     expect(rows[1].parents).toEqual(['c2']);
   });
 
-  it('leaves out a grouped stash when none of its commits are loaded', () => {
-    expect(interleaveStashes(commits, [groupStash('g1', ['x', 'y'])])).toEqual(commits);
+  it('leaves out a stash across repositories when none of its commits are loaded', () => {
+    expect(interleaveStashes(commits, [monoStash('g1', ['x', 'y'])])).toEqual(commits);
   });
 
   it('gives the tree a branch for each stash, ending at its commit', () => {

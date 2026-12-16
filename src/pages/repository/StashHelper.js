@@ -1,6 +1,7 @@
 /**
- * Questions about stashes. In a mono repo each has `repositories`: those it is in, every
- * one with the branch it is on now. A stash in a repository's own tab has none.
+ * Questions about stashes. A mono repo lists only those made across several of its
+ * repositories, each with `repositories`: the ones it is in, and the branch every one of
+ * them is on now. A stash in a repository's own tab has none.
  */
 export class StashHelper {
   /** The repositories a stash is in, or just those of them in `repositoryIds`. */
@@ -23,11 +24,14 @@ export class StashHelper {
     );
   }
 
-  /** The stashes that `stash` could be grouped with: single ones, in other repositories. */
-  static groupableWith(stash, stashes) {
-    if (stash.isGroup !== false) return [];
-    return stashes.filter(
-      (other) => other.isGroup === false && other.repositories[0].id !== stash.repositories[0].id,
-    );
+  /**
+   * What becomes of a stash once its part in `repositoryIds` is gone, or null if that is
+   * all of it. What is left in a single repository is listed in that one's own tab.
+   */
+  static describeRest(stash, repositoryIds) {
+    const rest = (stash.repositories ?? []).filter(({ id }) => !repositoryIds?.includes(id));
+    if (!repositoryIds || rest.length === 0) return null;
+    if (rest.length > 1) return 'The rest stays in the stash.';
+    return `The part in ${rest[0].name} is kept, and shows in ${rest[0].name}'s own tab.`;
   }
 }

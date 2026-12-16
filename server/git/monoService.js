@@ -911,7 +911,6 @@ function describeStashRepository(mono, { repository, stash }) {
     slot,
     ref: stash.ref,
     hash: stash.hash,
-    monoRef: toMonoHash(repository, stash.hash),
     branch: stash.branch,
     currentBranch,
     onDifferentBranch: currentBranch !== mono.branch,
@@ -932,77 +931,64 @@ function toGroupStash(mono, stashGroup, targets) {
     branch: stashGroup.branch ?? first.branch,
     date: stashGroup.createdAt,
     parents: targets.flatMap(toMonoBase),
-    isGroup: true,
     repositories: targets.map((target) => describeStashRepository(mono, target)),
   };
 }
 
-function toSingleStash(mono, target) {
-  const { repository, stash } = target;
-  const id = toMonoHash(repository, stash.hash);
-  return {
-    ref: id,
-    hash: id,
-    message: stash.message,
-    branch: stash.branch,
-    date: stash.date,
-    parents: toMonoBase(target),
-    repository: repository.name,
-    isGroup: false,
-    repositories: [describeStashRepository(mono, target)],
-  };
+/** A stash left in only one repository is that repository's own, so the group is forgotten. */
+async function saveEntries(mono, { id }, entries) {
+  if (entries.length > 1) await mono.stashGroups.update(id, entries);
+  else await mono.stashGroups.remove(id);
 }
 
 /**
  * Drops entries whose stash is gone, as after a pop in the repository's own tab or a
- * terminal. Entries of a repository that can't be read just now are kept, as it may only
- * be on a drive that isn't plugged in.
+ * terminal, and answers with those left. Entries of a repository that can't be read just
+ * now are kept, as it may only be on a drive that isn't plugged in.
  */
 async function tidyStashGroup(mono, stashGroup, live) {
   const entries = stashGroup.entries.filter(({ repositoryId, hash }) => {
     const found = live.get(repositoryId);
     return !found || found.stashes.some((stash) => stash.hash === hash);
   });
-  if (entries.length === stashGroup.entries.length) return;
-  // Only housekeeping, so failing to write it is no reason to fail to list the stashes.
-  await mono.stashGroups.update(stashGroup.id, entries).catch(() => {});
+  if (entries.length < stashGroup.entries.length || entries.length < 2) {
+    // Only housekeeping, so failing to write it is no reason to fail to list the stashes.
+    await saveEntries(mono, stashGroup, entries).catch(() => {});
+  }
+  return entries;
 }
 
 /**
- * The stashes of every repository in the group, newest first. Those stashed together show
- * as one, and the rest each on their own. Repositories on another branch count too, or a
- * stash would disappear whenever one of them switched.
+ * The stashes made across two or more of the group's repositories, newest first. One that
+ * is only in a single repository belongs in that repository's own tab, as does what is
+ * left of one here once all but one repository's part is gone.
  *
- * A stash's `hash` and `ref` are both an id that lasts, never git's own "stash@{0}",
- * which comes to mean another stash as others are added and removed.
+ * Repositories on another branch count too, or a stash would disappear whenever one of
+ * them switched. A stash's `hash` and `ref` are both an id that lasts, never git's own
+ * "stash@{0}", which comes to mean another stash as others are added and removed.
  */
 export async function getStashes(mono) {
   // Groups first: one saved between the two reads would look as if its stashes were gone.
   const stashGroups = await mono.stashGroups.list();
   const live = await readStashes(mono.repositories);
+  const inGroup = new Set(mono.repositories.map(({ id }) => id));
 
-  const grouped = new Set();
   const listed = [];
   for (const stashGroup of stashGroups) {
-    await tidyStashGroup(mono, stashGroup, live);
-    const targets = findEntries(stashGroup.entries, live);
-    if (targets.length === 0) continue;
-    for (const { repository, stash } of targets) grouped.add(toMonoHash(repository, stash.hash));
-    listed.push(toGroupStash(mono, stashGroup, targets));
-  }
-  for (const { repository, stashes } of live.values()) {
-    for (const stash of stashes) {
-      if (grouped.has(toMonoHash(repository, stash.hash))) continue;
-      listed.push(toSingleStash(mono, { repository, stash }));
+    const entries = await tidyStashGroup(mono, stashGroup, live);
+    const here = entries.filter(({ repositoryId }) => inGroup.has(repositoryId));
+    const targets = findEntries(here, live);
+    if (here.length > 1 && targets.length > 0) {
+      listed.push(toGroupStash(mono, stashGroup, targets));
     }
   }
   return listed.sort((a, b) => DateHelper.newestFirst(a.date, b.date));
 }
 
-/** A stash group's record, if `ref` names one of this mono repo's, or null if it names no group. */
+/** The record of the stash group that `ref` names, which has to be one of this mono repo's. */
 async function findStashGroup(mono, ref) {
   const [, id] = GROUP_STASH.exec(ref) ?? [];
-  if (!id) return null;
+  if (!id) throw ApiError.badRequest(`Invalid stash: ${ref}`);
   const stashGroup = await mono.stashGroups.get(id);
   if (stashGroup?.groupId !== mono.groupId) {
     throw ApiError.notFound('That stash no longer exists.');
@@ -1012,16 +998,11 @@ async function findStashGroup(mono, ref) {
 
 /**
  * What a stash from getStashes is made of: each repository in it with its git stash, as
- * `targets`, and the `stashGroup` if it is one. `repositoryIds` narrows it to some of them.
+ * `targets`, and its `stashGroup`. `repositoryIds` narrows it to some of them.
  */
 async function resolveStash(mono, ref, { repositoryIds } = {}) {
   const stashGroup = await findStashGroup(mono, ref);
-  let entries = stashGroup?.entries;
-  if (!entries) {
-    const [, repositoryId, hash] = COMMIT_HASH.exec(ref) ?? [];
-    if (!hash) throw ApiError.badRequest(`Invalid stash: ${ref}`);
-    entries = [{ repositoryId, hash }];
-  }
+  let { entries } = stashGroup;
   if (repositoryIds) {
     entries = entries.filter(({ repositoryId }) => repositoryIds.includes(repositoryId));
   }
@@ -1070,9 +1051,10 @@ async function dropTargets({ stashGroup, targets }, mono, options) {
       options,
     );
   } finally {
-    if (stashGroup && dropped.size > 0) {
-      await mono.stashGroups.update(
-        stashGroup.id,
+    if (dropped.size > 0) {
+      await saveEntries(
+        mono,
+        stashGroup,
         stashGroup.entries.filter(({ repositoryId }) => !dropped.has(repositoryId)),
       );
     }
@@ -1179,7 +1161,7 @@ export async function stashApply(mono, { ref, repositoryIds, allowBranchMismatch
  */
 export async function stashPop(mono, { ref, repositoryIds, allowBranchMismatch = false } = {}) {
   const chosen = ref ?? (await getStashes(mono))[0]?.ref;
-  if (!chosen) throw ApiError.gitFailure('There are no stashes to restore.');
+  if (!chosen) throw ApiError.gitFailure('There are no stashes across repositories to restore.');
 
   const { stashGroup, targets } = await resolveStash(mono, chosen, { repositoryIds });
   await assertCanRestore(mono, targets, { allowBranchMismatch });
@@ -1235,38 +1217,9 @@ export async function getStashImage(mono, { hash, filePath, originalPath, ...opt
   return git.getStashImage(repoPath, { ...options, ...file });
 }
 
-/**
- * Ties stashes that were made apart into one, such as those from each repository's own
- * tab. A repository can only be in it once, as restoring has to know which to bring back.
- */
-export async function groupStashes(mono, { refs, message }) {
-  const chosen = new Set(refs);
-  const stashes = (await getStashes(mono)).filter(({ ref }) => chosen.has(ref));
-  if (stashes.length < chosen.size) throw ApiError.notFound('One of those stashes no longer exists.');
-  if (stashes.length < 2) throw ApiError.badRequest('Pick at least two stashes to group.');
-  if (stashes.some(({ isGroup }) => isGroup)) {
-    throw ApiError.badRequest('Ungroup a stash before grouping it with others.');
-  }
-  const entries = stashes.map(({ repositories: [{ id, hash }] }) => ({ repositoryId: id, hash }));
-  if (new Set(entries.map(({ repositoryId }) => repositoryId)).size < entries.length) {
-    throw ApiError.badRequest('A stash group can hold at most one stash per repository.');
-  }
-
-  // Newest first, so it takes its place and its name from the latest of them.
-  const [latest] = stashes;
-  const created = await mono.stashGroups.add({
-    message: message?.trim() || latest.message,
-    branch: stashes.every(({ branch }) => branch === latest.branch) ? latest.branch : mono.branch,
-    createdAt: latest.date,
-    entries,
-  });
-  return { ref: toGroupStashId(created), hash: toGroupStashId(created) };
-}
-
-/** Takes a stash group apart. Each repository keeps its git stash. */
+/** Takes a stash apart. Each repository keeps its git stash, in its own tab. */
 export async function ungroupStash(mono, { ref }) {
   const stashGroup = await findStashGroup(mono, ref);
-  if (!stashGroup) throw ApiError.badRequest('That stash is not a group.');
   await mono.stashGroups.remove(stashGroup.id);
 }
 

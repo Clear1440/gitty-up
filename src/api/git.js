@@ -158,8 +158,7 @@ export const gitApi = {
     http.post(route(id, '/stash/pop'), { ref, repositoryIds, allowBranchMismatch }),
   stashDrop: (id, { ref, repositoryIds }) =>
     http.post(route(id, '/stash/drop'), { ref, repositoryIds }),
-  /** Only for a mono repo: ties stashes from its repositories together, or apart again. */
-  groupStashes: (id, { refs, message }) => http.post(route(id, '/stashes/group'), { refs, message }),
+  /** Only for a mono repo: splits a stash into an ordinary one in each of its repositories. */
   ungroupStash: (id, { ref }) => http.post(route(id, '/stashes/ungroup'), { ref }),
   applyPatch: (id, { patch, mode }) => http.post(route(id, '/patch/apply'), { patch, mode }),
 

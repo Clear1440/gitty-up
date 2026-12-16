@@ -194,7 +194,11 @@ const GIT_ACTIONS = {
   stash: {
     run: gitApi.stash,
     title: 'Stash',
-    success: ({ repositoryCount }) => `Changes stashed${inRepositories(repositoryCount)}`,
+    // `ownTab` is the one repository a mono repo's stash went to, which lists it instead.
+    success: ({ repositoryCount, ownTab }) =>
+      ownTab
+        ? `Changes stashed. Find them in ${ownTab}'s own tab`
+        : `Changes stashed${inRepositories(repositoryCount)}`,
   },
   stashApply: {
     run: gitApi.stashApply,
@@ -210,11 +214,6 @@ const GIT_ACTIONS = {
     run: gitApi.stashDrop,
     title: 'Delete stash',
     success: ({ repositoryCount }) => `Stash deleted${inRepositories(repositoryCount)}`,
-  },
-  groupStashes: {
-    run: gitApi.groupStashes,
-    title: 'Group stashes',
-    success: ({ refs }) => `Grouped ${TextHelper.countOf(refs.length, 'stash', 'stashes')}`,
   },
   ungroupStash: { run: gitApi.ungroupStash, title: 'Ungroup stash', success: () => 'Stash ungrouped' },
   addWorktree: {

@@ -120,7 +120,6 @@ async function stashAlone(repository, message, date) {
 }
 
 const OLD = '2020-01-01T00:00:00Z';
-const OLDER = '2019-01-01T00:00:00Z';
 const FUTURE = '2090-01-01T00:00:00Z';
 
 describe('stashing across repositories', () => {
@@ -128,7 +127,7 @@ describe('stashing across repositories', () => {
     const stash = await stashTwo('Set aside');
 
     expect(await listStashes()).toHaveLength(1);
-    expect(stash).toMatchObject({ isGroup: true, message: 'Set aside', branch: 'main' });
+    expect(stash).toMatchObject({ message: 'Set aside', branch: 'main' });
     expect(stash.ref).toMatch(/^group-[0-9a-f]{12}$/);
     expect(stash.hash).toBe(stash.ref);
     expect(namesIn(stash)).toEqual(['api', 'web']);
@@ -142,9 +141,9 @@ describe('stashing across repositories', () => {
     expect(changesIn(mono.api) + changesIn(mono.web)).toBe('');
   });
 
-  it('groups them without a message too', async () => {
+  it('ties them together without a message too', async () => {
     const stash = await stashTwo('');
-    expect(stash).toMatchObject({ isGroup: true, message: expect.stringMatching(/^WIP: /) });
+    expect(stash).toMatchObject({ message: expect.stringMatching(/^WIP: /) });
   });
 
   it('stashes only the files asked for, across repositories', async () => {
@@ -158,19 +157,14 @@ describe('stashing across repositories', () => {
     expect(changesIn(mono.web)).toBe('');
   });
 
-  it('makes a plain stash when only one repository has changes', async () => {
+  it('leaves a stash of only one repository to that repository', async () => {
     await write(mono.api, 'readme.txt', 'changed\n');
-    await post('/stash', { message: 'Just api' });
+    expect((await post('/stash', { message: 'Just api' })).status).toBe(204);
 
-    const [stash] = await listStashes();
-    const [hash] = gitStashes(mono.api);
-    expect(stash).toMatchObject({
-      isGroup: false,
-      repository: 'api',
-      message: 'Just api',
-      hash: `${mono.api.id}-${hash}`,
-    });
+    expect(await listStashes()).toEqual([]);
     expect(await recorded()).toEqual([]);
+    const { body: own } = await request('GET', `${mono.api.api}/stashes`);
+    expect(own).toEqual([expect.objectContaining({ message: 'Just api' })]);
   });
 
   it('says so when there is nothing to stash', async () => {
@@ -212,15 +206,19 @@ describe('stashing across repositories', () => {
 });
 
 describe('listing stashes across repositories', () => {
-  it('lists stashes made elsewhere on their own, newest first among the grouped ones', async () => {
-    await stashAlone(mono.docs, 'Oldest', OLDER);
-    await stashAlone(mono.api, 'Old', OLD);
-    await stashTwo('Grouped');
-    await stashAlone(mono.web, 'Newest', FUTURE);
+  it('lists only those across several repositories, newest first', async () => {
+    await stashAlone(mono.docs, 'Only in docs', OLD);
+    await stashTwo('First');
+    await stashAlone(mono.web, 'Only in web', FUTURE);
+    await stashTwo('Second');
 
-    const stashes = await listStashes();
-    expect(stashes.map(({ message }) => message)).toEqual(['Newest', 'Grouped', 'Old', 'Oldest']);
-    expect(stashes.map(({ isGroup }) => isGroup)).toEqual([false, true, false, false]);
+    expect((await listStashes()).map(({ message }) => message)).toEqual(['Second', 'First']);
+  });
+
+  it('does not tie together stashes that only share a message', async () => {
+    await stashAlone(mono.api, 'Same', OLD);
+    await stashAlone(mono.web, 'Same', OLD);
+    expect(await listStashes()).toEqual([]);
   });
 
   it('shows what a stash holds under each repository folder', async () => {
@@ -257,8 +255,9 @@ describe('listing stashes across repositories', () => {
     const get = async (route) => (await request('GET', `${mono.route}/stashes/${route}`)).status;
     expect(await get(`${hash}/diff?path=docs/readme.txt`)).toBe(400);
     expect(await get('group-000000000000')).toBe(404);
-    expect(await get(`${mono.api.id}-${'0'.repeat(40)}`)).toBe(404);
-    for (const ref of ['stash@{0}', 'group-nope', undefined]) {
+    // A repository's own stash is out of reach from here too, even by its commit.
+    const own = `${mono.api.id}-${gitStashes(mono.api)[0]}`;
+    for (const ref of ['stash@{0}', 'group-nope', own, undefined]) {
       expect((await post('/stash/drop', { ref })).status).toBe(400);
     }
     expect(gitStashes(mono.api)).toHaveLength(1);
@@ -273,15 +272,23 @@ describe('listing stashes across repositories', () => {
     expect((await post('/stashes/ungroup', { ref: `group-${id}` })).status).toBe(404);
   });
 
-  it('forgets a group once its stashes are gone, and shrinks it when some are', async () => {
-    await stashTwo();
+  it('leaves what remains in a single repository to that repository', async () => {
+    const { ref } = await stashTwo();
     git(mono.api.work, ['stash', 'drop']);
-    expect(namesIn((await listStashes())[0])).toEqual(['web']);
-    expect((await recorded())[0].entries).toHaveLength(1);
 
-    git(mono.web.work, ['stash', 'drop']);
     expect(await listStashes()).toEqual([]);
     expect(await recorded()).toEqual([]);
+    expect(gitStashes(mono.web)).toHaveLength(1);
+    expect((await post('/stash/pop', { ref })).status).toBe(404);
+  });
+
+  it('shrinks a stash that loses one of three repositories', async () => {
+    await write(mono.docs, 'readme.txt', 'docs change\n');
+    await stashTwo();
+    git(mono.api.work, ['stash', 'drop']);
+
+    expect(namesIn((await listStashes())[0])).toEqual(['web', 'docs']);
+    expect((await recorded())[0].entries).toHaveLength(2);
   });
 
   it('keeps a stash together while one of its repositories is out of reach', async () => {
@@ -322,16 +329,18 @@ describe('restoring a stash across repositories', () => {
   });
 
   it('pops the newest one when none is named', async () => {
-    await stashAlone(mono.docs, 'Old', OLD);
+    await stashTwo('Older');
     await stashTwo('Newer');
-    await post('/stash/pop');
-    expect((await listStashes()).map(({ message }) => message)).toEqual(['Old']);
+    await stashAlone(mono.docs, 'Only in docs', FUTURE);
+    expect((await post('/stash/pop')).status).toBe(204);
+    expect((await listStashes()).map(({ message }) => message)).toEqual(['Older']);
+    expect(gitStashes(mono.docs)).toHaveLength(1);
   });
 
   it('says so when there is nothing to pop', async () => {
     const { status, body } = await post('/stash/pop');
     expect(status).toBe(409);
-    expect(body.error.message).toBe('There are no stashes to restore.');
+    expect(body.error.message).toBe('There are no stashes across repositories to restore.');
   });
 
   it('keeps every part of a stash when one repository conflicts', async () => {
@@ -380,6 +389,7 @@ describe('restoring a stash across repositories', () => {
   });
 
   it('restores or deletes only part of it when asked', async () => {
+    await write(mono.docs, 'readme.txt', 'docs change\n');
     const { ref } = await stashTwo();
     const onlyApi = { ref, repositoryIds: [mono.api.id] };
     expect((await post('/stash/pop', onlyApi)).status).toBe(204);
@@ -387,13 +397,16 @@ describe('restoring a stash across repositories', () => {
     expect(await read(mono.api, 'readme.txt')).toBe('api change\n');
     expect(exists(mono.web, 'new.txt')).toBe(false);
     const [stash] = await listStashes();
-    expect(stash).toMatchObject({ ref, isGroup: true });
-    expect(namesIn(stash)).toEqual(['web']);
+    expect(stash.ref).toBe(ref);
+    expect(namesIn(stash)).toEqual(['web', 'docs']);
 
     // Asking for none is a mistake, not a way to ask for all of them.
     expect((await post('/stash/drop', { ref, repositoryIds: [] })).status).toBe(400);
     expect((await post('/stash/drop', { ref, repositoryIds: [mono.web.id] })).status).toBe(204);
+    // Only docs has any of it left, so it is an ordinary stash there from now on.
+    expect(await listStashes()).toEqual([]);
     expect(await recorded()).toEqual([]);
+    expect(gitStashes(mono.docs)).toHaveLength(1);
   });
 
   it('deletes it everywhere, going by commit rather than place', async () => {
@@ -446,42 +459,20 @@ describe('restoring a stash across repositories', () => {
   });
 });
 
-describe('grouping stashes by hand', () => {
-  it('groups stashes of two repositories, then takes them apart again', async () => {
-    await stashAlone(mono.api, 'From api', OLDER);
-    await stashAlone(mono.web, 'From web', OLD);
-    const refs = (await listStashes()).map(({ ref }) => ref);
+describe('ungrouping a stash', () => {
+  it('leaves an ordinary stash in each repository', async () => {
+    const { ref } = await stashTwo();
+    expect((await post('/stashes/ungroup', { ref })).status).toBe(204);
 
-    const { status, body: group } = await post('/stashes/group', { refs, message: '' });
-    expect(status).toBe(200);
-    const stashes = await listStashes();
-    expect(stashes).toHaveLength(1);
-    expect(stashes[0]).toMatchObject({ ...group, isGroup: true, message: 'From web' });
-    expect(Date.parse(stashes[0].date)).toBe(Date.parse(OLD));
-
-    expect((await post('/stashes/group', { refs: [group.ref, refs[0]] })).status).toBe(404);
-    expect((await post('/stashes/ungroup', { ref: group.ref })).status).toBe(204);
-    expect((await listStashes()).map(({ ref }) => ref)).toEqual(refs);
-  });
-
-  it('refuses two stashes of one repository, a group, or too few', async () => {
-    await stashAlone(mono.api, 'First', OLDER);
-    await stashAlone(mono.api, 'Second', OLD);
-    const [second, first] = await listStashes();
-    const twice = await post('/stashes/group', { refs: [first.ref, second.ref] });
-    expect(twice.status).toBe(400);
-    expect(twice.body.error.message).toContain('at most one stash per repository');
-    expect((await post('/stashes/group', { refs: [first.ref] })).status).toBe(400);
-    expect((await post('/stashes/group', {})).status).toBe(400);
-
-    const grouped = await stashTwo();
-    expect((await post('/stashes/group', { refs: [first.ref, grouped.ref] })).status).toBe(400);
-    expect((await post('/stashes/ungroup', { ref: first.ref })).status).toBe(400);
+    expect(await listStashes()).toEqual([]);
+    expect(await recorded()).toEqual([]);
+    expect(gitStashes(mono.api)).toHaveLength(1);
+    expect(gitStashes(mono.web)).toHaveLength(1);
+    expect((await post('/stashes/ungroup', { ref })).status).toBe(404);
   });
 
   it('is only for a mono repo', async () => {
-    const { status, body } = await request('POST', `${mono.api.api}/stashes/group`, { refs: ['a'] });
+    const { status } = await request('POST', `${mono.api.api}/stashes/ungroup`, { ref: 'a' });
     expect(status).toBe(400);
-    expect(body.error.message).toContain('can group stashes');
   });
 });

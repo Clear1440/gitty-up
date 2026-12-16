@@ -3,12 +3,12 @@ import { StashHelper } from './StashHelper.js';
 
 const api = { id: 'a', name: 'api', onDifferentBranch: false };
 const web = { id: 'w', name: 'web', onDifferentBranch: true };
-const single = (hash, repository) => ({ hash, isGroup: false, repositories: [repository] });
+const docs = { id: 'd', name: 'docs', onDifferentBranch: false };
 const names = (repositories) => repositories.map(({ name }) => name);
 
 describe('StashHelper', () => {
   it('lists the repositories of a stash, or only those asked for', () => {
-    const stash = { isGroup: true, repositories: [api, web] };
+    const stash = { repositories: [api, web] };
     expect(names(StashHelper.repositoriesIn(stash))).toEqual(['api', 'web']);
     expect(names(StashHelper.repositoriesIn(stash, ['w']))).toEqual(['web']);
     expect(StashHelper.repositoriesIn({ ref: 'stash@{0}' })).toEqual([]);
@@ -33,12 +33,12 @@ describe('StashHelper', () => {
     expect(prefixes(['api-2/src/a.js'])).toEqual(['api-2']);
   });
 
-  it('only groups single stashes, each from another repository', () => {
-    const stash = single('s1', api);
-    const others = [single('s2', web), single('s3', api), { hash: 'g', isGroup: true }];
-    expect(StashHelper.groupableWith(stash, [stash, ...others])).toEqual([others[0]]);
-    expect(StashHelper.groupableWith(others[2], [stash])).toEqual([]);
-    // One in a repository's own tab.
-    expect(StashHelper.groupableWith({ hash: 's1' }, others)).toEqual([]);
+  it('says where the rest of a stash goes when only part of it is taken', () => {
+    const rest = (repositories, ids) => StashHelper.describeRest({ repositories }, ids);
+    expect(rest([api, web, docs], ['a'])).toBe('The rest stays in the stash.');
+    expect(rest([api, web], ['a'])).toBe("The part in web is kept, and shows in web's own tab.");
+    expect(rest([api, web], ['a', 'w'])).toBeNull();
+    expect(rest([api, web], undefined)).toBeNull();
+    expect(StashHelper.describeRest({ ref: 'stash@{0}' }, undefined)).toBeNull();
   });
 });

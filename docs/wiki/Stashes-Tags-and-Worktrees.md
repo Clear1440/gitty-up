@@ -16,16 +16,17 @@ A stash's menu has **Apply and keep stash**, **Pop (apply and remove)**, **Save 
 ### Stashes in a mono repo
 
 In a [mono repo](Mono-Repos.md), **Stash** makes one stash of the changes in all of its repositories.
-Stashes made in a repository's own tab or a terminal are listed too, marked with their repository.
+Only stashes across two or more repositories are listed there. One that is in a single repository,
+wherever it was made, is in that repository's own tab.
 
 - **Pop** applies the stash everywhere before removing any of it. If one repository conflicts, the
   whole stash is kept.
 - **Only one repository:** open a stash and pick a repository at its top to apply, pop or delete just
-  that part. The rest stays.
+  that part. The rest stays, in that repository's own tab once only one has any left.
 - **Another branch:** a warning marks a stash with a repository that has since switched branch.
   Restoring it asks first, and can leave that repository out.
-- **Group with other stashes…** in a stash's menu ties it to ones from other repositories. **Ungroup**
-  takes them apart again. Neither changes the stashes themselves.
+- **Ungroup…** in a stash's menu turns it into an ordinary stash in each repository's own tab. They
+  can't be put back together.
 
 ## Tags
 

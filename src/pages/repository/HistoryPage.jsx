@@ -312,21 +312,20 @@ function UncommittedRow({ graphRow, columnCount, fileCount, selected, onSelect, 
 }
 
 /**
- * What goes in the SHA column for a stash: git's name for it, or for a mono repo's grouped
- * stash, which has one in each repository, a dot for each of them.
+ * What goes in the SHA column for a stash: git's name for it, or for a mono repo's stash,
+ * which has one in each of its repositories, a dot for each of them.
  */
 function StashName({ stash }) {
-  if (stash.isGroup) {
+  if (stash.repositories) {
     return (
       <span className={styles.hash}>
         <StashRepositoryDots stash={stash}>{stash.repositories.length}</StashRepositoryDots>
       </span>
     );
   }
-  const { ref, hash } = stash.repositories?.[0] ?? stash;
   return (
-    <code className={styles.hash} title={hash}>
-      {ref}
+    <code className={styles.hash} title={stash.hash}>
+      {stash.ref}
     </code>
   );
 }
@@ -356,9 +355,6 @@ function StashRow({ entry, graphRow, columnCount, selected, onSelect, searchStat
         title={stash.message}
         aria-pressed={selected}
       >
-        {stash.repository && (
-          <RepositoryTag name={stash.repository} className={styles.repository} />
-        )}
         {stash.message} <StashBranchWarning stash={stash} />
       </button>
       <RelativeTime className={styles.time} date={stash.date} />

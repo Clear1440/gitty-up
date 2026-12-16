@@ -141,22 +141,9 @@ function MovedTo({ repository: { currentBranch, onDifferentBranch } }) {
   );
 }
 
-/**
- * The repositories a mono repo's stash is in. Each of a grouped stash's has a menu to
- * restore or delete only its part.
- */
+/** The repositories a mono repo's stash is in, each with a menu for only its part. */
 function StashParts({ stash }) {
   const partItems = useStashPartMenu(stash);
-  if (!stash.isGroup) {
-    const [repository] = stash.repositories;
-    return (
-      <div className={stashStyles.parts}>
-        <RepositoryTag name={repository.name} />
-        <code className={styles.hash}>{repository.ref}</code>
-        <MovedTo repository={repository} />
-      </div>
-    );
-  }
   return (
     <ul className={stashStyles.parts} aria-label="Repositories in this stash">
       {stash.repositories.map((repository) => (
@@ -188,7 +175,12 @@ export function StashPane({ hash, onClose, resizeHandle }) {
   const renderContent = () => {
     if (isPending) return <Spin className="centered" />;
     // Popped or deleted since, perhaps from a terminal.
-    if (!stash) return <Empty className="centered" description="This stash is gone" />;
+    if (!stash) {
+      const gone = repository.isMono
+        ? "This stash is gone. If one repository still has its part, that is in the repository's own tab."
+        : 'This stash is gone';
+      return <Empty className="centered" description={gone} />;
+    }
     return (
       <>
         <header className={styles.header}>

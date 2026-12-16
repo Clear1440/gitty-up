@@ -261,14 +261,15 @@ export class RepositoryStore {
   }
 
   /** Ties stashes together. `entries` is a list of `{ repositoryId, hash }`. */
-  async addStashGroup({
-    groupId,
-    message = null,
-    branch = null,
-    createdAt = new Date().toISOString(),
-    entries,
-  }) {
-    const stashGroup = { id: createStashGroupId(), groupId, message, branch, createdAt, entries };
+  async addStashGroup({ groupId, message = null, branch = null, entries }) {
+    const stashGroup = {
+      id: createStashGroupId(),
+      groupId,
+      message,
+      branch,
+      createdAt: new Date().toISOString(),
+      entries,
+    };
     await this.list();
     await this.#save(({ stashGroups }) => ({ stashGroups: [...stashGroups, stashGroup] }));
     return stashGroup;

@@ -655,19 +655,9 @@ function createGitRouter(settings) {
     }),
   );
 
-  router.post('/stashes/group', async (request, response) => {
-    const { refs, message } = request.body ?? {};
-    response.json(
-      await requireMono(request, 'group stashes').groupStashes(request.target, {
-        refs: ValidationHelper.optionalIds(refs, 'refs') ?? [],
-        message: ValidationHelper.optionalString(message || undefined, 'message'),
-      }),
-    );
-  });
-
   router.post('/stashes/ungroup', async (request, response) => {
     const ref = ValidationHelper.requireString(request.body?.ref, 'ref');
-    await requireMono(request, 'group stashes').ungroupStash(request.target, { ref });
+    await requireMono(request, 'ungroup a stash').ungroupStash(request.target, { ref });
     response.status(204).end();
   });
 

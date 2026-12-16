@@ -22,8 +22,8 @@ branch stands, and can switch the others over. Each repository keeps one color t
 - **Merging:** the dialog shows what the merge brings into each repository. A reason not to merge, such
   as a branch behind its remote, stops them all before any has merged.
 - **Stashes:** stashing sets aside the changes in every repository that has some, as one stash. It is
-  applied, popped and deleted as one, and shows the files of them all. Git keeps an ordinary stash in
-  each repository, so they also show in each one's own tab. See
+  applied, popped and deleted as one, and shows the files of them all. Only stashes across two or more
+  repositories are listed. See
   [stashes in a mono repo](Stashes-Tags-and-Worktrees.md#stashes-in-a-mono-repo).
 - **Fetch, pull, push and everything else** runs in every repository, and says which ones failed.
 

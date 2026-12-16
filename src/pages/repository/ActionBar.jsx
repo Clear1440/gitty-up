@@ -178,7 +178,7 @@ export function ActionBar() {
   const stashedIn = StashHelper.repositoriesIn(latestStash ?? {}).map(({ name }) => name);
   const popHint = latestStash
     ? `Bring back the latest stash${stashedIn.length > 0 ? `, in ${TextHelper.joinWithAnd(stashedIn)},` : ''} and remove it from the list`
-    : 'No stashes to bring back';
+    : `No stashes${repository.isMono ? ' across repositories' : ''} to bring back`;
 
   const popLatest = () => {
     // Names the stash, so a newer one made meanwhile isn't popped without being seen.

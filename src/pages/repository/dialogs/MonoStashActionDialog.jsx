@@ -25,6 +25,10 @@ export function MonoStashActionDialog({ action, stash, repositoryIds, onClose })
   const matching = repositories.filter(({ onDifferentBranch }) => !onDifferentBranch);
   const [scope, setScope] = useState(matching.length > 0 ? 'matching' : 'all');
 
+  const rest = StashHelper.describeRest(
+    stash,
+    matching.map(({ id }) => id),
+  );
   const verb = VERBS[action];
   const chosen = scope === 'all' ? repositories : matching;
   const restore = () =>
@@ -72,7 +76,7 @@ export function MonoStashActionDialog({ action, stash, repositoryIds, onClose })
             <Flex vertical gap={4}>
               <Radio value="matching">
                 Only in {namesOf(matching)}
-                {action === 'stashPop' && '. The rest stays in the stash'}
+                {action === 'stashPop' && `. ${rest}`}
               </Radio>
               <Radio value="all">In all of them, whatever branch they are on</Radio>
             </Flex>

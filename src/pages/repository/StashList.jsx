@@ -75,8 +75,15 @@ function StashRow({ stash, selected, onPreview }) {
 }
 
 export function StashList({ stashes }) {
+  const { repository } = useRepositoryContext();
   const { openHash, toggle } = useStashPreview();
-  if (stashes.length === 0) return <p className={styles.empty}>No stashes</p>;
+  if (stashes.length === 0) {
+    return (
+      <p className={styles.empty}>
+        {repository.isMono ? 'No stashes across repositories' : 'No stashes'}
+      </p>
+    );
+  }
   return (
     <ul className={styles.list}>
       {stashes.map((stash) => (
