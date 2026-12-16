@@ -5,6 +5,7 @@ import { gitApi } from '../api';
 import { UndoableMessage } from '../components/UndoableMessage.jsx';
 import { MonoIdHelper } from '../utils/MonoIdHelper.js';
 import { TextHelper } from '../utils/TextHelper.js';
+import { canQueueBehind, predictStatus } from './predictStatus.js';
 import { mutationKeys, queryKeys } from './queryKeys.js';
 import { refreshTogether } from './refreshTogether.js';
 import { describeAllResolved } from './conflictProgress.js';
@@ -272,15 +273,22 @@ export function useGitActions(repositoryId) {
 
   const { mutateAsync } = useMutation({
     mutationKey,
+    // One at a time, in the order asked for, as git allows only one change to the index at once.
+    scope: { id: mutationKey.join('/') },
     // A status read while the action runs could catch it halfway, as a merge into
-    // another branch does by switching first, and flash that on screen.
+    // another branch does by switching first, and flash that on screen. This runs as soon as
+    // the action is asked for, even when it has to wait its turn.
     onMutate: async ({ name, input, isUndo }) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.status(repositoryId) });
       const cached = queryClient.getQueryData(queryKeys.status(repositoryId));
       // Undoing "stage all" or "unstage all" takes back exactly the files it touched, so
       // it needs them as they are now rather than as of the last read.
       const touchesEverything = (name === 'stage' || name === 'unstage') && !input?.paths;
-      if (isUndo || !touchesEverything) return { statusBefore: cached };
+      if (isUndo || !touchesEverything) {
+        const predicted = predictStatus(cached, name, input);
+        if (predicted) queryClient.setQueryData(queryKeys.status(repositoryId), predicted);
+        return { statusBefore: cached };
+      }
       const statusBefore = await queryClient
         .fetchQuery({ ...statusQuery(repositoryId), staleTime: 0 })
         .catch(() => cached);
@@ -343,19 +351,26 @@ export function useGitActions(repositoryId) {
     // Everything on screen changes in one go, rather than a panel at a time. The
     // repository list is only shown on the repositories page, which rereads it on opening,
     // so it is just marked stale: rereading it runs git in every linked repository.
-    onSettled: () =>
-      Promise.all([
-        refreshTogether(queryClient, affectedKey),
+    // With more actions queued, the last of them does this for them all.
+    onSettled: () => {
+      const isSuperseded = () => queryClient.isMutating({ mutationKey }) > 1;
+      if (isSuperseded()) return undefined;
+      return Promise.all([
+        refreshTogether(queryClient, affectedKey, { isSuperseded }),
         queryClient.invalidateQueries({
           queryKey: queryKeys.repositoryList(),
           refetchType: 'none',
         }),
-      ]),
+      ]);
+    },
   });
 
   const pendingActions = useMutationState({
     filters: { mutationKey, status: 'pending' },
-    select: (mutation) => mutation.state.variables.name,
+    select: ({ state: { variables } }) => ({
+      name: variables.name,
+      canQueue: canQueueBehind(variables),
+    }),
   });
 
   /**
@@ -412,7 +427,12 @@ export function useGitActions(repositoryId) {
     run,
     attempt,
     takeUndo,
-    pendingAction: pendingActions[0] ?? null,
+    pendingAction: pendingActions[0]?.name ?? null,
     isBusy: pendingActions.length > 0,
+    /**
+     * Whether files can be staged, unstaged or discarded now. Unlike `isBusy`, doing that to
+     * other files doesn't stand in the way, so a list can be worked through at any speed.
+     */
+    canChangeFiles: pendingActions.every(({ canQueue }) => canQueue),
   };
 }

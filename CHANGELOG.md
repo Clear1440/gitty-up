@@ -13,6 +13,11 @@ version's section.
   that conflicts anywhere keeps the whole stash, and restoring onto another branch asks first.
   Stashes made in each repository's own tab are listed too, and can be grouped.
 
+### Fixed
+
+- **Stage, unstage or discard files as fast as you can click.** Each file moves as soon as you
+  click, and the buttons on the others stay ready instead of greying out until git is done.
+
 ## 0.4.4 - 2026-12-15
 
 ### Added
