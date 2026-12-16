@@ -96,7 +96,7 @@ function useFilePicks(status) {
 }
 
 function WorkingTreeFiles({ selected, onSelect }) {
-  const { repository, status, run, isBusy } = useRepositoryContext();
+  const { repository, status, run, isBusy, canChangeFiles } = useRepositoryContext();
   const navigate = useNavigate();
   const { staged, unstaged, conflicted } = status;
   const picks = useFilePicks(status);
@@ -140,7 +140,7 @@ function WorkingTreeFiles({ selected, onSelect }) {
             <IconAction
               label="Mark as resolved as it is"
               icon={<CheckOutlined />}
-              disabled={isBusy}
+              disabled={!canChangeFiles}
               onClick={() => run('stage', { paths: [file.path] })}
             />
           </>
@@ -163,13 +163,13 @@ function WorkingTreeFiles({ selected, onSelect }) {
             <IconAction
               label="Discard changes"
               icon={<DeleteOutlined />}
-              disabled={isBusy}
+              disabled={!canChangeFiles}
               onClick={() => run('discard', { paths: [file.path] })}
             />
             <IconAction
               label="Stage"
               icon={<PlusOutlined />}
-              disabled={isBusy}
+              disabled={!canChangeFiles}
               onClick={() => run('stage', { paths: [file.path] })}
             />
           </>
@@ -190,7 +190,7 @@ function WorkingTreeFiles({ selected, onSelect }) {
           <IconAction
             label="Unstage"
             icon={<MinusOutlined />}
-            disabled={isBusy}
+            disabled={!canChangeFiles}
             onClick={() => run('unstage', { paths: [file.path] })}
           />
         )}
@@ -252,22 +252,20 @@ export function WorkingTreePane({ onClose, resizeHandle }) {
         </p>
         {hasFiles && (
           <div className={stashStyles.actions}>
-            {/* Stashes and patches belong to one repository, so a mono repo leaves them out. */}
+            <PaneAction
+              label="Stash all changes"
+              icon={<InboxOutlined />}
+              loading={pendingAction === 'stash'}
+              disabled={isBusy || Boolean(status.operation)}
+              onClick={() => openDialog('stash')}
+            />
+            {/* A patch is of one repository's files, so a mono repo leaves it out. */}
             {!repository.isMono && (
-              <>
-                <PaneAction
-                  label="Stash all changes"
-                  icon={<InboxOutlined />}
-                  loading={pendingAction === 'stash'}
-                  disabled={isBusy || Boolean(status.operation)}
-                  onClick={() => openDialog('stash')}
-                />
-                <PaneAction
-                  label="Save as patch"
-                  icon={<FileTextOutlined />}
-                  onClick={() => savePatch({ source: 'uncommitted' })}
-                />
-              </>
+              <PaneAction
+                label="Save as patch"
+                icon={<FileTextOutlined />}
+                onClick={() => savePatch({ source: 'uncommitted' })}
+              />
             )}
             <PaneAction
               label="Discard all changes…"

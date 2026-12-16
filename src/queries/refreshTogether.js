@@ -56,8 +56,12 @@ function fetchFresh(queryClient, query) {
  * when next shown, and so are any that left the screen while this was reading them.
  *
  * A query that fails is left to refetch the usual way, so it shows its error as usual.
+ *
+ * `isSuperseded` is asked once everything is read. When it says so, the answers are dropped:
+ * a git action asked for meanwhile already shows what it will do, which they would take
+ * back off the screen, and it refreshes everything itself once it is done.
  */
-export async function refreshTogether(queryClient, queryKey) {
+export async function refreshTogether(queryClient, queryKey, { isSuperseded = () => false } = {}) {
   const queries = queryClient.getQueryCache().findAll({ queryKey });
   const shown = queries.filter((query) => query.isActive());
 
@@ -70,6 +74,8 @@ export async function refreshTogether(queryClient, queryKey) {
       }
     }),
   );
+
+  if (isSuperseded()) return;
 
   notifyManager.batch(() => {
     for (const { query, ok, data } of results) {

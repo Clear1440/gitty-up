@@ -16,12 +16,21 @@ version's section.
   well, to commit and push from there. Swapping back returns it to its worktree.
 - **Edits made during a hotswap are never dropped unasked.** Swapping back offers to carry them over
   to the worktree or discard them.
+- **Stash across a mono repo.** Stashing sets aside the changes in every repository that has some, as
+  one stash you can look through, apply, pop or delete together, or one repository at a time. A pop
+  that conflicts anywhere keeps the whole stash, and restoring onto another branch asks first.
+  Stashes in only one repository stay in that repository's own tab.
 
 ### Changed
 
 - **Clicking a worktree shows its branch in the history**, as clicking a branch does. It used to open
   the worktree in a tab, which is now in its menu. From a worktree's own tab, double-clicking another
   still opens it.
+
+### Fixed
+
+- **Stage, unstage or discard files as fast as you can click.** Each file moves as soon as you
+  click, and the buttons on the others stay ready instead of greying out until git is done.
 
 ## 0.4.4 - 2026-12-15
 

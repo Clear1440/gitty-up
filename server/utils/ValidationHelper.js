@@ -52,6 +52,14 @@ export class ValidationHelper {
     return names;
   }
 
+  /** A non-empty list of ids, or undefined when the field was left out. */
+  static optionalIds(ids, field) {
+    if (ids === undefined) return undefined;
+    const isValid = Array.isArray(ids) && ids.length > 0 && ids.every((id) => typeof id === 'string');
+    if (!isValid) throw ApiError.badRequest(`"${field}" must be a non-empty list of ids.`);
+    return ids;
+  }
+
   /** A non-empty list of line numbers. */
   static requireLines(lines) {
     const isValid = Array.isArray(lines) && lines.length > 0 && lines.every(Number.isInteger);

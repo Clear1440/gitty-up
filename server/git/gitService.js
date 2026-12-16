@@ -1798,7 +1798,17 @@ export async function undoCommit(repoPath, { hash, allowPushed = false }) {
   );
 }
 
-/** Stashes every change, or with `paths` only those files' changes. */
+/** The latest stash's commit, or null when there are none. */
+async function readLatestStash(repoPath) {
+  const [latest] = await getStashes(repoPath);
+  return latest?.hash ?? null;
+}
+
+/**
+ * Stashes every change, or with `paths` only those files' changes. Answers with the
+ * stash's commit as `hash`, or null if git found nothing it could stash, as it does when
+ * all that changed is inside a submodule.
+ */
 export async function stashSave(repoPath, { message, paths }) {
   // Git exits 0 on a clean tree, which would read as a stash that never happened.
   const { staged, unstaged, conflicted } = await getStatus(repoPath);
@@ -1811,6 +1821,7 @@ export async function stashSave(repoPath, { message, paths }) {
     );
   }
 
+  const before = await readLatestStash(repoPath);
   const trimmed = message?.trim();
   await runGit(repoPath, [
     'stash',
@@ -1820,6 +1831,8 @@ export async function stashSave(repoPath, { message, paths }) {
     // Per path rather than --literal-pathspecs, which would break stash's own ":/".
     ...(paths ? ['--', ...paths.map((filePath) => `:(literal)${filePath}`)] : []),
   ]);
+  const hash = await readLatestStash(repoPath);
+  return { hash: hash === before ? null : hash };
 }
 
 const STASH_CONFLICT_STEP = 'Resolve them under Uncommitted changes. The stash has been kept.';
@@ -1839,12 +1852,15 @@ export async function stashApply(repoPath, { ref }) {
   );
 }
 
-/** Restores a stash and removes it. Without `ref`, uses the latest. */
-export async function stashPop(repoPath, { ref = 'stash@{0}' } = {}) {
+/**
+ * Restores a stash and removes it. Without `ref`, uses the latest. `keepIndex` stages
+ * again what was staged when it was made, and fails if git can't.
+ */
+export async function stashPop(repoPath, { ref = 'stash@{0}', keepIndex = false } = {}) {
   assertStashRef(ref);
   await reportingConflicts(
     repoPath,
-    () => runGit(repoPath, ['stash', 'pop', ref]),
+    () => runGit(repoPath, ['stash', 'pop', ...(keepIndex ? ['--index'] : []), ref]),
     STASH_CONFLICT_STEP,
   );
 }

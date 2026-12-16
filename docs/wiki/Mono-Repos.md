@@ -21,6 +21,10 @@ branch stands, and can switch the others over. Each repository keeps one color t
   first, and nothing switches if any of them can't.
 - **Merging:** the dialog shows what the merge brings into each repository. A reason not to merge, such
   as a branch behind its remote, stops them all before any has merged.
+- **Stashes:** stashing sets aside the changes in every repository that has some, as one stash. It is
+  applied, popped and deleted as one, and shows the files of them all. Only stashes across two or more
+  repositories are listed. See
+  [stashes in a mono repo](Stashes-Tags-and-Worktrees.md#stashes-in-a-mono-repo).
 - **Fetch, pull, push and everything else** runs in every repository, and says which ones failed.
 
 ## What needs a repository's own tab
@@ -30,7 +34,7 @@ on its own for:
 
 - amending, undoing, reverting, cherry-picking or resetting commits, and editing a commit's message
 - rebasing
-- stashes, tags, patches, worktrees and the reflog
+- tags, patches, worktrees and the reflog
 - [pull requests](Pull-Requests.md)
 - [scripts](Scripts.md)
 

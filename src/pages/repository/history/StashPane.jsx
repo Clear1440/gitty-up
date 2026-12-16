@@ -1,4 +1,4 @@
-import { CloseOutlined, MoreOutlined } from '@ant-design/icons';
+import { CloseOutlined, DownOutlined, MoreOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, Button, Dropdown, Empty, Spin } from 'antd';
 import { useMemo, useState } from 'react';
 import { RelativeTime } from '../../../components/RelativeTime.jsx';
@@ -15,8 +15,10 @@ import { DiffScroller } from '../diff/DiffScroller.jsx';
 import { ImageDiff } from '../diff/ImageDiff.jsx';
 import { FileSection } from '../FileSection.jsx';
 import { useRepositoryContext } from '../RepositoryContext.js';
+import { RepositoryTag } from '../RepositoryTag.jsx';
 import { StatusHelper } from '../StatusHelper.js';
-import { useStashMenu } from '../useStashMenu.js';
+import { useRestoreStash } from '../useRestoreStash.js';
+import { useStashMenu, useStashPartMenu } from '../useStashMenu.js';
 import styles from './CommitPane.module.css';
 import { FilesAndDiff } from './FilesAndDiff.jsx';
 import stashStyles from './StashPane.module.css';
@@ -109,22 +111,58 @@ function StashBody({ hash }) {
 }
 
 function StashActions({ stash }) {
-  const { status, run, isBusy } = useRepositoryContext();
+  const { status, isBusy } = useRepositoryContext();
+  const restore = useRestoreStash();
   const items = useStashMenu(stash);
   const blocked = StatusHelper.isBlocked(status, isBusy);
 
   return (
     <div className={stashStyles.actions}>
-      <Button size="small" disabled={blocked} onClick={() => run('stashApply', { ref: stash.ref })}>
+      <Button size="small" disabled={blocked} onClick={() => restore('stashApply', stash)}>
         Apply
       </Button>
-      <Button size="small" disabled={blocked} onClick={() => run('stashPop', { ref: stash.ref })}>
+      <Button size="small" disabled={blocked} onClick={() => restore('stashPop', stash)}>
         Pop
       </Button>
       <Dropdown menu={{ items }} trigger={['click']}>
         <Button size="small" icon={<MoreOutlined />} aria-label="More stash actions" />
       </Dropdown>
     </div>
+  );
+}
+
+/** Where a repository in a mono repo's stash has gone, if it is on another branch now. */
+function MovedTo({ repository: { currentBranch, onDifferentBranch } }) {
+  if (!onDifferentBranch) return null;
+  return (
+    <span className={stashStyles.moved}>
+      <WarningOutlined /> {currentBranch ? `now on ${currentBranch}` : 'not on a branch'}
+    </span>
+  );
+}
+
+/** The repositories a mono repo's stash is in, each with a menu for only its part. */
+function StashParts({ stash }) {
+  const partItems = useStashPartMenu(stash);
+  return (
+    <ul className={stashStyles.parts} aria-label="Repositories in this stash">
+      {stash.repositories.map((repository) => (
+        <li key={repository.id}>
+          <Dropdown menu={{ items: partItems(repository) }} trigger={['click']}>
+            <button
+              type="button"
+              className={stashStyles.part}
+              aria-label={`Actions for the stash in ${repository.name}`}
+              title={repository.ref}
+            >
+              <RepositoryTag name={repository.name} />
+              <MovedTo repository={repository} />
+              <DownOutlined className={stashStyles.caret} />
+            </button>
+          </Dropdown>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -137,15 +175,26 @@ export function StashPane({ hash, onClose, resizeHandle }) {
   const renderContent = () => {
     if (isPending) return <Spin className="centered" />;
     // Popped or deleted since, perhaps from a terminal.
-    if (!stash) return <Empty className="centered" description="This stash is gone" />;
+    if (!stash) {
+      const gone = repository.isMono
+        ? "This stash is gone. If one repository still has its part, that is in the repository's own tab."
+        : 'This stash is gone';
+      return <Empty className="centered" description={gone} />;
+    }
     return (
       <>
         <header className={styles.header}>
           <h3 className={styles.subject}>{stash.message}</h3>
           <p className={styles.meta}>
-            Stash{stash.branch && ` on ${stash.branch}`} · <RelativeTime date={stash.date} /> ·{' '}
-            <code className={styles.hash}>{stash.ref}</code>
+            Stash{stash.branch && ` on ${stash.branch}`} · <RelativeTime date={stash.date} />
+            {!stash.repositories && (
+              <>
+                {' '}
+                · <code className={styles.hash}>{stash.ref}</code>
+              </>
+            )}
           </p>
+          {stash.repositories && <StashParts stash={stash} />}
           <StashActions stash={stash} />
         </header>
         <StashBody hash={hash} />

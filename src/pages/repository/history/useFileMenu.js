@@ -15,7 +15,7 @@ function shared(values) {
  * clicked, or every file picked with shift or ctrl when the click was on one of those.
  */
 export function useFileMenu() {
-  const { repository, status, run, openDialog, isBusy } = useRepositoryContext();
+  const { repository, status, run, openDialog, isBusy, canChangeFiles } = useRepositoryContext();
   const copy = useCopyToClipboard();
   const blocked = StatusHelper.isBlocked(status, isBusy);
 
@@ -88,7 +88,7 @@ export function useFileMenu() {
       {
         key: 'stage',
         label: files.length === 1 ? 'Stage file' : `Stage ${paths.length} files`,
-        disabled: isBusy,
+        disabled: !canChangeFiles,
         onClick: () => run('stage', { paths }),
       },
       // No need to ask first: the toast it leaves, and Ctrl+Z, bring the changes back.
@@ -96,21 +96,16 @@ export function useFileMenu() {
         key: 'discard',
         label: files.length === 1 ? 'Discard changes' : `Discard changes to ${describe(files)}`,
         danger: true,
-        disabled: isBusy,
+        disabled: !canChangeFiles,
         onClick: () => run('discard', { paths }),
       },
       ignoreItem(files),
-      // Stashes are kept to each repository on its own, so a mono repo has none.
-      ...(repository.isMono
-        ? []
-        : [
-            {
-              key: 'stash',
-              label: files.length === 1 ? 'Stash file…' : `Stash ${paths.length} files…`,
-              disabled: blocked,
-              onClick: () => openDialog('stash', { paths }),
-            },
-          ]),
+      {
+        key: 'stash',
+        label: files.length === 1 ? 'Stash file…' : `Stash ${paths.length} files…`,
+        disabled: blocked,
+        onClick: () => openDialog('stash', { paths }),
+      },
       { type: 'divider' },
       ...copyItems(files),
     ];
@@ -120,7 +115,7 @@ export function useFileMenu() {
     {
       key: 'unstage',
       label: files.length === 1 ? 'Unstage file' : `Unstage ${files.length} files`,
-      disabled: isBusy,
+      disabled: !canChangeFiles,
       onClick: () => run('unstage', { paths: files.map((file) => file.path) }),
     },
     { type: 'divider' },
