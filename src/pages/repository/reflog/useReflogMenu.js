@@ -1,5 +1,6 @@
 import { useConfirmDanger } from '../../../components/useConfirmDanger.js';
 import { useCopyToClipboard } from '../../../utils/useCopyToClipboard.js';
+import { HotswapHelper } from '../HotswapHelper.js';
 import { useRepositoryContext } from '../RepositoryContext.js';
 import { StatusHelper } from '../StatusHelper.js';
 import { ReflogHelper } from './ReflogHelper.js';
@@ -15,6 +16,7 @@ export function useReflogMenu(entry) {
   const copy = useCopyToClipboard();
 
   const blocked = StatusHelper.isBlocked(status, isBusy);
+  const isSwapped = HotswapHelper.isSwapped(status);
   const isHead = entry.hash === status.headHash;
   const isMerge = (entry.parents?.length ?? 0) > 1;
   const current = StatusHelper.currentBranchName(status);
@@ -42,8 +44,12 @@ export function useReflogMenu(entry) {
     {
       key: 'checkout',
       label: 'Check out (detached)',
-      title: isHead ? 'Already checked out' : undefined,
-      disabled: isHead || blocked,
+      title: isHead
+        ? 'Already checked out'
+        : isSwapped
+          ? HotswapHelper.SWAP_BACK_FIRST
+          : undefined,
+      disabled: isHead || blocked || isSwapped,
       onClick: () => run('checkoutCommit', { hash, shortHash }),
     },
     {

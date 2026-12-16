@@ -12,7 +12,7 @@ import {
   MoreOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { App, Button, Dropdown } from 'antd';
+import { App, Button, Dropdown, Tag } from 'antd';
 import clsx from 'clsx';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -92,6 +92,11 @@ function BranchLabel({ summary }) {
   return (
     <span className={styles.branch}>
       <BranchesOutlined /> {summary.detached ? 'detached HEAD' : summary.branch}
+      {summary.hotswappedTo && (
+        <Tag className={styles.swapped} title={`Hotswapped into ${summary.hotswappedTo}`}>
+          swapped
+        </Tag>
+      )}
     </span>
   );
 }

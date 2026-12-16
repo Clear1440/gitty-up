@@ -11,12 +11,15 @@ import { useTabs } from '../../tabs/TabsContext.jsx';
 import { useConfirmDanger } from '../../components/useConfirmDanger.js';
 import { PathHelper } from '../../utils/PathHelper.js';
 import { useCopyToClipboard } from '../../utils/useCopyToClipboard.js';
+import { HotswapHelper } from './HotswapHelper.js';
 import { useRepositoryContext } from './RepositoryContext.js';
 import { StatusHelper } from './StatusHelper.js';
+import { hotswapItems, swapBackItem, useHotswap } from './useHotswap.js';
 
 /**
  * Opening, removing and the menu of a repository's working trees. Opening one links its
- * folder like any other repository, so it gets a tab of its own.
+ * folder like any other repository, so it gets a tab of its own. From the main one, the
+ * others can also be swapped in.
  */
 export function useWorktreeActions() {
   const { status, run, openDialog, isBusy } = useRepositoryContext();
@@ -28,6 +31,7 @@ export function useWorktreeActions() {
   const link = useLinkRepository();
   const unlink = useUnlinkRepository();
   const queryClient = useQueryClient();
+  const hotswap = useHotswap();
   const blocked = StatusHelper.isBlocked(status, isBusy);
 
   const open = async (folder) => {
@@ -71,7 +75,30 @@ export function useWorktreeActions() {
     });
   };
 
+  /** What a double click on a worktree does. See HotswapHelper.worktreeAction. */
+  const activate = (worktree) => {
+    const action = HotswapHelper.worktreeAction(status, worktree);
+    if (action === 'open') open(worktree.path);
+    else if (blocked) return;
+    else if (action === 'swapIn') hotswap.swapIn(worktree.path, { name: worktree.name });
+    else if (action === 'refresh') hotswap.refresh();
+    else if (action === 'swapOut') hotswap.swapOut();
+  };
+
+  const hotswapItemsOf = (worktree) => {
+    if (worktree.isMain) {
+      return worktree.isCurrent && hotswap.isSwapped ? [swapBackItem(status, hotswap)] : [];
+    }
+    if (worktree.prunable) return [];
+    return hotswapItems(hotswap, status, {
+      path: worktree.path,
+      name: worktree.name,
+      hasBranch: Boolean(worktree.branch),
+    });
+  };
+
   const menuItems = (worktree) => [
+    ...hotswapItemsOf(worktree),
     {
       key: 'open',
       label: worktree.isCurrent ? 'Open (this tab)' : 'Open in a tab',
@@ -101,8 +128,13 @@ export function useWorktreeActions() {
             key: 'remove',
             label: 'Remove…',
             danger: true,
-            title: worktree.isCurrent ? 'Open another worktree to remove this one' : undefined,
-            disabled: isBusy || worktree.isCurrent,
+            title: worktree.isCurrent
+              ? 'Open another worktree to remove this one'
+              : HotswapHelper.isSource(status, worktree.path)
+                ? 'Swap back before removing it'
+                : undefined,
+            disabled:
+              isBusy || worktree.isCurrent || HotswapHelper.isSource(status, worktree.path),
             onClick: () => remove(worktree),
           },
         ]),
@@ -110,6 +142,7 @@ export function useWorktreeActions() {
 
   return {
     open,
+    activate,
     menuItems,
     createWorktree: (props) => openDialog('createWorktree', props),
     prune: () => run('pruneWorktrees'),

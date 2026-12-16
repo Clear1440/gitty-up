@@ -6,6 +6,23 @@ version's section.
 
 ## Unreleased
 
+### Added
+
+- **Hotswap a worktree into the main folder**, to run and try its code with the dependencies and
+  settings you already have there. Double-click a worktree, or its branch, to preview it. Your own
+  branch and uncommitted changes are parked, staged or not, and **Swap back** returns them exactly
+  as they were. **Refresh** brings in what the worktree has changed since.
+- **Take over its branch here**, in the same menus, checks the branch out in the main folder as
+  well, to commit and push from there. Swapping back returns it to its worktree.
+- **Edits made during a hotswap are never dropped unasked.** Swapping back offers to carry them over
+  to the worktree or discard them.
+
+### Changed
+
+- **Clicking a worktree shows its branch in the history**, as clicking a branch does. It used to open
+  the worktree in a tab, which is now in its menu. From a worktree's own tab, double-clicking another
+  still opens it.
+
 ## 0.4.4 - 2026-12-15
 
 ### Added

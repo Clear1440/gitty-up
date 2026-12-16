@@ -256,6 +256,11 @@ describe('PathHelper', () => {
     expect(PathHelper.folderOf('readme.txt')).toBeNull();
   });
 
+  it('finds a folder’s own name, however it is written', () => {
+    expect(PathHelper.folderNameOf('D:\\code\\app\\')).toBe('app');
+    expect(PathHelper.folderNameOf('/home/me/app')).toBe('app');
+  });
+
   it('joins a repository path onto a folder with that folder’s own separator', () => {
     expect(PathHelper.join('D:\\code\\app\\', 'src/main.js')).toBe('D:\\code\\app\\src\\main.js');
     expect(PathHelper.join('/home/me/app', 'src/main.js')).toBe('/home/me/app/src/main.js');

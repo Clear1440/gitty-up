@@ -5,6 +5,7 @@ import { commitLinkQuery } from '../../../queries/git.js';
 import { useRemoteHosts } from '../../../queries/pullRequests.js';
 import { LinkHelper } from '../../../utils/LinkHelper.js';
 import { CommitHelper } from '../CommitHelper.js';
+import { HotswapHelper } from '../HotswapHelper.js';
 import { useRepositoryContext } from '../RepositoryContext.js';
 import { StatusHelper } from '../StatusHelper.js';
 import { usePatchActions } from '../usePatchActions.js';
@@ -46,6 +47,7 @@ export function useCommitMenu(commit) {
   };
 
   const blocked = StatusHelper.isBlocked(status, isBusy);
+  const isSwapped = HotswapHelper.isSwapped(status);
   const isHead = CommitHelper.isHead(commit);
   const isMerge = CommitHelper.isMerge(commit);
   const current = StatusHelper.currentBranchName(status);
@@ -54,7 +56,7 @@ export function useCommitMenu(commit) {
   const { hash, shortHash, subject } = commit;
 
   const checkout = () => {
-    if (isHead || blocked) return;
+    if (isHead || blocked || isSwapped) return;
     if (branch) run('checkout', { branch });
     else run('checkoutCommit', { hash, shortHash });
   };
@@ -72,7 +74,8 @@ export function useCommitMenu(commit) {
     {
       key: 'checkout',
       label: branch ? `Check out ${branch}` : 'Check out this commit',
-      disabled: isHead || blocked,
+      title: isSwapped ? HotswapHelper.SWAP_BACK_FIRST : undefined,
+      disabled: isHead || blocked || isSwapped,
       onClick: checkout,
     },
     {

@@ -7,11 +7,10 @@ import { useTagMenu } from '../useTagMenu.js';
 import styles from './RefBranchActions.module.css';
 
 function BranchActions({ branch, kind, children }) {
-  const { items, checkout, pullsInto } = useBranchMenu(branch, kind);
-  const hint = pullsInto ? 'Double-click to pull' : 'Double-click to check out';
+  const { items, activate, hint } = useBranchMenu(branch, kind);
   const label = cloneElement(children, {
-    title: branch.isCurrent ? children.props.title : `${children.props.title}\n${hint}`,
-    onDoubleClick: checkout,
+    title: hint ? `${children.props.title}\n${hint}` : children.props.title,
+    onDoubleClick: activate,
   });
 
   // The commit row has a menu and double click of its own, which a label stands in for.
@@ -39,7 +38,7 @@ function TagActions({ name, children }) {
 
 /**
  * Gives a label in the tree what a branch has in the sidebar: its menu on right click,
- * and checkout on double click. A label can stand for a local branch and its remote
+ * and the same double click, such as checkout. A label can stand for a local branch and its remote
  * copies at once, and then it acts on the local one. A tag gets the tag menu, with no
  * double click, and a detached HEAD matches no branch, so it gets neither.
  */

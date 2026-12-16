@@ -13,6 +13,7 @@ import { useGitActions } from '../../queries/useGitActions.js';
 import { ActionBar } from './ActionBar.jsx';
 import { BranchSidebar } from './BranchSidebar.jsx';
 import { RepositoryDialogs } from './dialogs/RepositoryDialogs.jsx';
+import { HotswapBanner } from './HotswapBanner.jsx';
 import { OperationBanner } from './OperationBanner.jsx';
 import { PatchDropZone } from './PatchDropZone.jsx';
 import { RepositoryContext } from './RepositoryContext.js';
@@ -64,6 +65,7 @@ function RepositoryWorkspace({ repository }) {
         <div className={styles.workspace}>
           <ActionBar />
           <OperationBanner />
+          <HotswapBanner />
           <div
             ref={bodyRef}
             className={clsx(styles.body, resolving && styles.fullWidth)}

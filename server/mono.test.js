@@ -781,6 +781,52 @@ describe('what is kept to one repository', () => {
   });
 });
 
+describe('a repository hotswapped into a worktree', () => {
+  const agentOf = (repository) => path.join(path.dirname(repository.work), `${repository.name}-agent`);
+  const swap = (repository, way, body) =>
+    request('POST', `${repository.api}/worktrees/hotswap/${way}`, body);
+
+  beforeEach(async () => {
+    git(mono.web.work, 'worktree', 'add', '-b', 'agent', agentOf(mono.web));
+    expect((await swap(mono.web, 'in', { path: agentOf(mono.web) })).status).toBe(200);
+  });
+
+  it('is left out, and only joins by swapping back', async () => {
+    const { mono: parts, hotswap } = await getStatus();
+    expect(hotswap).toEqual({ active: false, canHost: false });
+    expect(parts.members.map(({ name }) => name)).toEqual(['api', 'docs']);
+    expect(parts.leftOut).toEqual([
+      expect.objectContaining({ name: 'web', canJoin: false, hotswappedTo: 'web-agent' }),
+    ]);
+    await swap(mono.web, 'out', {});
+    expect((await getStatus()).mono.members).toHaveLength(3);
+  });
+
+  it('keeps the group from switching branch, even to the one it is on', async () => {
+    const plan = (await request('GET', `${mono.route}/span-plan?branch=main`)).body;
+    expect(plan.canSwitch).toBe(false);
+    expect(plan.repositories[1].problem).toContain('hotswapped into web-agent');
+    const { status, body } = await request('POST', `${mono.route}/switch-span`, { branch: 'main' });
+    expect(status).toBe(400);
+    expect(body.error.message).toContain('web: hotswapped into web-agent');
+
+    await swap(mono.web, 'in', { path: agentOf(mono.web), mode: 'takeover' });
+    const taken = (await request('GET', `${mono.route}/span-plan?branch=agent`)).body;
+    expect(taken.repositories[1]).toMatchObject({ from: 'agent', to: 'agent' });
+    expect(taken.canSwitch).toBe(false);
+  });
+
+  it('is not started from the mono repo', async () => {
+    for (const way of ['in', 'out', 'refresh']) {
+      const { status } = await request('POST', `${mono.route}/worktrees/hotswap/${way}`, {
+        path: agentOf(mono.web),
+      });
+      expect(status).toBe(400);
+    }
+    expect((await request('GET', `${mono.route}/worktrees/hotswap`)).body.active).toBe(false);
+  });
+});
+
 describe('branches across part of the group', () => {
   /** api and web get `feature`, each with a commit that changes readme.txt. docs does not. */
   async function featureInApiAndWeb() {

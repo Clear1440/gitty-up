@@ -31,6 +31,11 @@ export class PathHelper {
     return folder.replace(/[\\/]+$/, '');
   }
 
+  /** A folder on disk's own name, such as "app" in "C:\\code\\app". */
+  static folderNameOf(folder) {
+    return PathHelper.trimEnd(folder).split(/[\\/]/).pop();
+  }
+
   /** A repository path made into a full path inside `folder`, as its system writes it. */
   static join(folder, filePath) {
     const separator = PathHelper.separatorOf(folder);

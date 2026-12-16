@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ActionDialog } from '../../../components/ActionDialog.jsx';
 import { Field, Outcome } from '../../../components/Field.jsx';
 import { CommitHelper } from '../CommitHelper.js';
+import { HotswapHelper } from '../HotswapHelper.js';
 import { useRepositoryContext } from '../RepositoryContext.js';
 import { BranchNameInput } from './BranchNameInput.jsx';
 import { BranchSelect } from './BranchSelect.jsx';
@@ -14,7 +15,8 @@ export function CreateBranchDialog({ startPoint: initialStartPoint, commit, onCl
   const [startPoint, setStartPoint] = useState(
     commit?.hash ?? initialStartPoint ?? status.branch ?? undefined,
   );
-  const [switchTo, setSwitchTo] = useState(true);
+  const isSwapped = HotswapHelper.isSwapped(status);
+  const [switchTo, setSwitchTo] = useState(!isSwapped);
   const startLabel =
     startPoint === commit?.hash
       ? `commit ${commit.shortHash}`
@@ -48,7 +50,12 @@ export function CreateBranchDialog({ startPoint: initialStartPoint, commit, onCl
             commit={commit}
           />
         </Field>
-        <Checkbox checked={switchTo} onChange={(event) => setSwitchTo(event.target.checked)}>
+        <Checkbox
+          checked={switchTo}
+          disabled={isSwapped}
+          title={isSwapped ? HotswapHelper.SWAP_BACK_FIRST : undefined}
+          onChange={(event) => setSwitchTo(event.target.checked)}
+        >
           Switch to the new branch
         </Checkbox>
         {name && (

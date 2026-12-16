@@ -188,6 +188,12 @@ function resolveCommit(mono, monoHash) {
 async function describeLeftOut(mono, repository) {
   const { id, name, slot, branch, missing, path } = repository;
   if (missing) return { id, name, slot, branch: null, missing: true, canJoin: false };
+  const hotswap = await git.getHotswapStatus(path);
+  if (hotswap.isHost) {
+    // Its own branch is parked, so it joins by swapping back, not by switching branch.
+    const hotswappedTo = hotswap.source.worktreeName;
+    return { id, name, slot, branch, missing: false, canJoin: false, hotswappedTo };
+  }
   const canJoin = await git.hasLocalBranch(path, mono.branch).catch(() => false);
   return { id, name, slot, branch, missing: false, canJoin };
 }
@@ -196,8 +202,8 @@ async function describeLeftOut(mono, repository) {
  * A repository with no copy of the branch, sitting on its own main line, is where a
  * branch across some of the group puts it. That is no reason to warn: it rides along.
  */
-const isFollowingMain = ({ missing, canJoin, branch }) =>
-  !missing && !canJoin && GitRefHelper.isMainBranch(branch);
+const isFollowingMain = ({ missing, canJoin, branch, hotswappedTo }) =>
+  !missing && !canJoin && !hotswappedTo && GitRefHelper.isMainBranch(branch);
 
 /** Where one member stands, so the page can say which repository a total comes from. */
 function describeMember({ member, status }) {
@@ -214,6 +220,7 @@ export async function getStatus(mono) {
   ]);
   return {
     ...mergeStatuses(mono.branch, results),
+    hotswap: NO_HOTSWAP,
     mono: {
       members: results.map(describeMember),
       following: leftOut.filter(isFollowingMain),
@@ -255,8 +262,15 @@ export async function getSpanningBranches(mono) {
     .sort((a, b) => b.repositories.length - a.repositories.length || a.name.localeCompare(b.name));
 }
 
+const describeHotswap = ({ source }) =>
+  `hotswapped into ${source.worktreeName}. Swap back there first`;
+
 /** Why one repository can't switch, or null when it can. */
-function findSwitchProblem({ status, to, branch }) {
+function findSwitchProblem({ status, from, to, branch }) {
+  // Even one on the right branch is only there until it swaps back.
+  if (status.hotswap.isHost) return describeHotswap(status.hotswap);
+  // A repository already where it should be has nothing to switch, so nothing to block.
+  if (from === to) return null;
   if (status.operation) return `${status.operation} in progress`;
   if (status.conflicted.length > 0) return 'has conflicts';
   if (!to) return `has neither ${branch} nor a main or master branch`;
@@ -284,8 +298,7 @@ function readSwitchSteps(mono, branch) {
     const to = names.includes(branch) ? branch : GitRefHelper.pickMainBranch(names);
     const from = status.branch ?? null;
     const plan = { ...described, missing: false, from, fromHash: status.headHash, to };
-    // A repository already where it should be has nothing to switch, so nothing to block.
-    const problem = from === to ? null : findSwitchProblem({ status, to, branch });
+    const problem = findSwitchProblem({ status, from, to, branch });
     return { ...plan, problem, unstaged: status.unstaged.length };
   });
 }
@@ -697,6 +710,10 @@ export async function merge(mono, options) {
  * old branch, and the report says which.
  */
 export async function mergeInto(mono, options) {
+  // Merging into another branch switches to it, which a hotswapped repository can't do.
+  await readEach(mono.members, ({ path }) =>
+    git.assertNotHotswapped(path, 'merging into another branch'),
+  );
   await assertMembersCanMerge(mono, [mono.branch, options.target]);
   try {
     await forEachMember(mono.members, ({ path }) => git.mergeInto(path, options), {
@@ -905,6 +922,16 @@ export const removeWorktree = notForMono;
 export const lockWorktree = notForMono;
 export const unlockWorktree = notForMono;
 export const pruneWorktrees = notForMono;
+
+/** Hotswapping is kept to each repository on its own, though one that is swapped is left out. */
+const NO_HOTSWAP = { active: false, canHost: false };
+
+export async function getHotswapStatus() {
+  return NO_HOTSWAP;
+}
+export const swapInWorktree = notForMono;
+export const swapOutWorktree = notForMono;
+export const refreshHotswapPreview = notForMono;
 
 export async function stashDrop() {
   throw ApiError.badRequest('Open the repository on its own to delete a stash.');

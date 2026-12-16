@@ -169,4 +169,12 @@ export const gitApi = {
   lockWorktree: (id, { path, reason }) => http.post(route(id, '/worktrees/lock'), { path, reason }),
   unlockWorktree: (id, { path }) => http.post(route(id, '/worktrees/unlock'), { path }),
   pruneWorktrees: (id) => http.post(route(id, '/worktrees/prune')),
+  /** Swaps a worktree's code into the main working tree. `mode` is 'preview' or 'takeover'. */
+  hotswapIn: (id, { path, mode, allowLargeUntracked }) =>
+    http.post(route(id, '/worktrees/hotswap/in'), { path, mode, allowLargeUntracked }),
+  hotswapRefresh: (id, { force, allowLargeUntracked } = {}) =>
+    http.post(route(id, '/worktrees/hotswap/refresh'), { force, allowLargeUntracked }),
+  /** `onChanges` says what becomes of edits made since, 'carry' or 'discard'. */
+  hotswapOut: (id, { onChanges } = {}) =>
+    http.post(route(id, '/worktrees/hotswap/out'), { onChanges }),
 };

@@ -15,6 +15,7 @@ import { RenameBranchDialog } from './RenameBranchDialog.jsx';
 import { RevertCommitDialog } from './RevertCommitDialog.jsx';
 import { RewordCommitDialog } from './RewordCommitDialog.jsx';
 import { StashDialog } from './StashDialog.jsx';
+import { SwapBackDialog } from './SwapBackDialog.jsx';
 import { SwitchSpanDialog } from './SwitchSpanDialog.jsx';
 
 const DIALOGS = {
@@ -35,6 +36,7 @@ const DIALOGS = {
   revertCommit: RevertCommitDialog,
   rewordCommit: RewordCommitDialog,
   stash: StashDialog,
+  swapBack: SwapBackDialog,
   switchSpan: SwitchSpanDialog,
 };
 

@@ -652,6 +652,37 @@ function createGitRouter(settings) {
   );
   action(router, '/worktrees/prune', (service, target) => service.pruneWorktrees(target));
 
+  // Hotswapping a worktree into the main working tree: see hotswap.js.
+  router.get('/worktrees/hotswap', async (request, response) => {
+    response.json(await request.service.getHotswapStatus(request.target));
+  });
+  // Answers `{ hotswap, changedDependencyFiles }`, as refreshing does.
+  answeringAction(
+    router,
+    '/worktrees/hotswap/in',
+    (service, target, { path: folder, mode, allowLargeUntracked }) =>
+      service.swapInWorktree(target, {
+        folder: ValidationHelper.requireString(folder, 'path'),
+        mode: ValidationHelper.optionalChoice(mode, 'mode', ['preview', 'takeover']) ?? 'preview',
+        allowLargeUntracked: allowLargeUntracked === true,
+      }),
+  );
+  answeringAction(
+    router,
+    '/worktrees/hotswap/refresh',
+    (service, target, { force, allowLargeUntracked }) =>
+      service.refreshHotswapPreview(target, {
+        force: force === true,
+        allowLargeUntracked: allowLargeUntracked === true,
+      }),
+  );
+  // Answers `{ restoredBranch, restoredCommit, detachedReason, changedDependencyFiles }`.
+  answeringAction(router, '/worktrees/hotswap/out', (service, target, { onChanges }) =>
+    service.swapOutWorktree(target, {
+      onChanges: ValidationHelper.optionalChoice(onChanges, 'onChanges', ['carry', 'discard']),
+    }),
+  );
+
   // Patches
   action(router, '/patch/apply', (service, target, { patch, mode }) =>
     service.applyPatch(target, {

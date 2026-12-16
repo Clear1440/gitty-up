@@ -23,6 +23,10 @@ const MULTILINE = { whiteSpace: 'pre-line' };
 const inRepositories = (count = 0) =>
   count > 1 ? ` in ${TextHelper.countOf(count, 'repository', 'repositories')}` : '';
 
+/** Says when a hotswap changed what has to be installed, as the installed packages stay put. */
+const dependencyNote = ({ changedDependencyFiles: files }) =>
+  files?.length > 0 ? `. Dependencies may differ: ${TextHelper.joinWithAnd(files)} changed` : '';
+
 /** Every git action the UI can run, with the message shown when it succeeds. */
 const GIT_ACTIONS = {
   fetch: { run: gitApi.fetch, title: 'Fetch', success: () => 'Fetched from all remotes' },
@@ -211,6 +215,26 @@ const GIT_ACTIONS = {
     title: 'Prune worktrees',
     success: () => 'Cleared away missing worktrees',
   },
+  hotswapIn: {
+    run: gitApi.hotswapIn,
+    title: 'Hotswap',
+    success: ({ name, mode }, result) =>
+      `${mode === 'takeover' ? 'Took over the branch of' : 'Previewing'} ${name}${dependencyNote(result)}`,
+  },
+  hotswapRefresh: {
+    run: gitApi.hotswapRefresh,
+    title: 'Refresh preview',
+    success: ({ name }, result) => `Refreshed the preview of ${name}${dependencyNote(result)}`,
+  },
+  hotswapOut: {
+    run: gitApi.hotswapOut,
+    title: 'Swap back',
+    // Work that couldn't go back on its branch is explained by whoever ran this instead.
+    success: (_input, result) =>
+      result.detachedReason
+        ? null
+        : `Swapped back to ${result.restoredBranch ?? result.restoredCommit.slice(0, 7)}${dependencyNote(result)}`,
+  },
   applyPatch: {
     run: gitApi.applyPatch,
     title: 'Apply patch',
@@ -226,6 +250,9 @@ const GIT_ACTIONS = {
 };
 
 const partialKey = (repositoryId, name) => `partial-${repositoryId}-${name}`;
+
+/** Actions that change two working trees, which can each have a tab open. */
+const TOUCHES_OTHER_TABS = new Set(['hotswapIn', 'hotswapRefresh', 'hotswapOut']);
 
 /** Actions that run without asking first, as their toast offers to take them back. */
 const OFFERS_UNDO = new Set(['discard', 'discardLines']);
@@ -321,9 +348,12 @@ export function useGitActions(repositoryId) {
     // Everything on screen changes in one go, rather than a panel at a time. The
     // repository list is only shown on the repositories page, which rereads it on opening,
     // so it is just marked stale: rereading it runs git in every linked repository.
-    onSettled: () =>
+    onSettled: (_result, _error, { name }) =>
       Promise.all([
-        refreshTogether(queryClient, affectedKey),
+        refreshTogether(
+          queryClient,
+          TOUCHES_OTHER_TABS.has(name) ? queryKeys.allRepositories() : affectedKey,
+        ),
         queryClient.invalidateQueries({
           queryKey: queryKeys.repositoryList(),
           refetchType: 'none',

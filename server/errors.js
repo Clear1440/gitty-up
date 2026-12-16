@@ -55,6 +55,19 @@ export class ApiError extends Error {
     return new ApiError(409, 'UPSTREAM_MISMATCH', message, details);
   }
 
+  /**
+   * Swapping back or refreshing would drop what was done in the main working tree since the
+   * hotswap. `details` counts it, `{ files, commits }`, so the client can ask.
+   */
+  static hotswapEdits(message, details) {
+    return new ApiError(409, 'HOTSWAP_EDITS', message, details);
+  }
+
+  /** A hotswap would copy a lot of untracked files, so the client asks first. */
+  static hotswapTooLarge(message) {
+    return new ApiError(409, 'HOTSWAP_TOO_LARGE', message);
+  }
+
   /** A hosting service such as GitHub turned a request down, and said why. */
   static hostRefused(message) {
     return new ApiError(409, 'HOST_REFUSED', message);
