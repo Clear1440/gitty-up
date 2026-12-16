@@ -29,9 +29,11 @@ import { AlongsideBranches, MonoMembers } from './MonoMembers.jsx';
 import { MoreMenu } from './MoreMenu.jsx';
 import { useRepositoryContext } from './RepositoryContext.js';
 import { ScriptsMenu } from './ScriptsMenu.jsx';
+import { StashHelper } from './StashHelper.js';
 import { StatusHelper } from './StatusHelper.js';
 import { usePatchActions } from './usePatchActions.js';
 import { usePush } from './usePush.js';
+import { useRestoreStash } from './useRestoreStash.js';
 import { useUndoCommitShortcut } from './useUndoCommitShortcut.js';
 import styles from './ActionBar.module.css';
 
@@ -93,6 +95,7 @@ export function ActionBar() {
   const { message } = App.useApp();
   const confirmDanger = useConfirmDanger();
   const push = usePush();
+  const restoreStash = useRestoreStash();
   const { savePatch, pickPatchFile } = usePatchActions();
   useUndoCommitShortcut();
   // Fetches started on their own, on opening or coming back to the tab, or by fetching
@@ -171,10 +174,17 @@ export function ActionBar() {
       ? `Set the changes to ${TextHelper.countOf(changedFileCount, 'file')} aside, to bring back later`
       : 'No changes to set aside';
 
-  const popHint =
-    stashes.length > 0
-      ? 'Bring back the latest stash and remove it from the list'
-      : 'No stashes to bring back';
+  const [latestStash] = stashes;
+  const stashedIn = StashHelper.repositoriesIn(latestStash ?? {}).map(({ name }) => name);
+  const popHint = latestStash
+    ? `Bring back the latest stash${stashedIn.length > 0 ? `, in ${TextHelper.joinWithAnd(stashedIn)},` : ''} and remove it from the list`
+    : `No stashes${repository.isMono ? ' across repositories' : ''} to bring back`;
+
+  const popLatest = () => {
+    // Names the stash, so a newer one made meanwhile isn't popped without being seen.
+    if (repository.isMono) restoreStash('stashPop', latestStash);
+    else run('stashPop');
+  };
 
   const fetchMenu = [{ key: 'prune', label: 'Fetch & Prune', onClick: fetchAndPrune }];
 
@@ -279,38 +289,34 @@ export function ActionBar() {
         disabled={isBusy || midOperation}
         onClick={() => openDialog('merge')}
       />
-      {/* Across a mono repo these would quietly change several repositories at once. */}
+      <ActionButton
+        label="Stash"
+        hint={waitHint ?? stashHint}
+        icon={<InboxOutlined />}
+        loading={pendingAction === 'stash'}
+        disabled={isBusy || midOperation || changedFileCount === 0}
+        onClick={() => openDialog('stash')}
+      />
+      <ActionButton
+        label="Pop"
+        hint={waitHint ?? popHint}
+        icon={<ExportOutlined />}
+        loading={pendingAction === 'stashPop'}
+        disabled={isBusy || midOperation || stashes.length === 0}
+        onClick={popLatest}
+      />
+      {/* A patch is of one repository's files, so it stays with that repository's own tab. */}
       {!repository.isMono && (
-        <>
-          <ActionButton
-            label="Stash"
-            hint={waitHint ?? stashHint}
-            icon={<InboxOutlined />}
-            loading={pendingAction === 'stash'}
-            disabled={isBusy || midOperation || changedFileCount === 0}
-            onClick={() => openDialog('stash')}
-          />
-          <ActionButton
-            label="Pop"
-            hint={waitHint ?? popHint}
-            icon={<ExportOutlined />}
-            loading={pendingAction === 'stashPop'}
-            disabled={isBusy || midOperation || stashes.length === 0}
-            onClick={() => run('stashPop')}
-          />
-          <SplitActionButton
-            label="Patch"
-            hint={
-              waitHint ?? 'Apply a .patch or .diff file. You can also drop one onto the window.'
-            }
-            icon={<FileTextOutlined />}
-            loading={pendingAction === 'applyPatch'}
-            disabled={isBusy || midOperation}
-            menuDisabled={changedFileCount === 0}
-            menuItems={patchMenu}
-            onClick={pickPatchFile}
-          />
-        </>
+        <SplitActionButton
+          label="Patch"
+          hint={waitHint ?? 'Apply a .patch or .diff file. You can also drop one onto the window.'}
+          icon={<FileTextOutlined />}
+          loading={pendingAction === 'applyPatch'}
+          disabled={isBusy || midOperation}
+          menuDisabled={changedFileCount === 0}
+          menuItems={patchMenu}
+          onClick={pickPatchFile}
+        />
       )}
 
       <div className={styles.trailing}>

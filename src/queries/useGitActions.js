@@ -191,10 +191,31 @@ const GIT_ACTIONS = {
     success: ({ name, remotes = [] }) =>
       remotes.length > 0 ? `Deleted ${name} here and from ${remotes.join(', ')}` : `Deleted ${name}`,
   },
-  stash: { run: gitApi.stash, title: 'Stash', success: () => 'Changes stashed' },
-  stashApply: { run: gitApi.stashApply, title: 'Apply stash', success: () => 'Stash applied' },
-  stashPop: { run: gitApi.stashPop, title: 'Pop stash', success: () => 'Stash restored' },
-  stashDrop: { run: gitApi.stashDrop, title: 'Delete stash', success: () => 'Stash deleted' },
+  stash: {
+    run: gitApi.stash,
+    title: 'Stash',
+    // `ownTab` is the one repository a mono repo's stash went to, which lists it instead.
+    success: ({ repositoryCount, ownTab }) =>
+      ownTab
+        ? `Changes stashed. Find them in ${ownTab}'s own tab`
+        : `Changes stashed${inRepositories(repositoryCount)}`,
+  },
+  stashApply: {
+    run: gitApi.stashApply,
+    title: 'Apply stash',
+    success: ({ repositoryCount }) => `Stash applied${inRepositories(repositoryCount)}`,
+  },
+  stashPop: {
+    run: gitApi.stashPop,
+    title: 'Pop stash',
+    success: ({ repositoryCount }) => `Stash restored${inRepositories(repositoryCount)}`,
+  },
+  stashDrop: {
+    run: gitApi.stashDrop,
+    title: 'Delete stash',
+    success: ({ repositoryCount }) => `Stash deleted${inRepositories(repositoryCount)}`,
+  },
+  ungroupStash: { run: gitApi.ungroupStash, title: 'Ungroup stash', success: () => 'Stash ungrouped' },
   addWorktree: {
     run: gitApi.addWorktree,
     title: 'Create worktree',

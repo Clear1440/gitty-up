@@ -8,6 +8,7 @@ import { DeleteRemoteBranchDialog } from './DeleteRemoteBranchDialog.jsx';
 import { DeleteTagDialog } from './DeleteTagDialog.jsx';
 import { MergeDialog } from './MergeDialog.jsx';
 import { MergeIntoDialog } from './MergeIntoDialog.jsx';
+import { MonoStashActionDialog } from './MonoStashActionDialog.jsx';
 import { PruneBranchesDialog } from './PruneBranchesDialog.jsx';
 import { PublishBranchDialog } from './PublishBranchDialog.jsx';
 import { PushTargetDialog } from './PushTargetDialog.jsx';
@@ -28,6 +29,7 @@ const DIALOGS = {
   deleteTag: DeleteTagDialog,
   merge: MergeDialog,
   mergeInto: MergeIntoDialog,
+  monoStashAction: MonoStashActionDialog,
   pruneBranches: PruneBranchesDialog,
   publishBranch: PublishBranchDialog,
   pushTarget: PushTargetDialog,

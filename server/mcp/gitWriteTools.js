@@ -466,8 +466,12 @@ export const GIT_WRITE_TOOLS = [
       message: { type: 'string', description: 'What the stash is for.' },
       paths: PATHS('Only these files, relative to the repository root.'),
     },
-    run: (repoPath, args) =>
-      git.stashSave(repoPath, { message: readString(args, 'message'), paths: readPaths(args, 'paths') }),
+    async run(repoPath, args) {
+      await git.stashSave(repoPath, {
+        message: readString(args, 'message'),
+        paths: readPaths(args, 'paths'),
+      });
+    },
   }),
   writeTool({
     name: 'stash_apply',

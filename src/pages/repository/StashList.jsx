@@ -5,6 +5,7 @@ import { MenuRow } from '../../components/MenuRow.jsx';
 import { RelativeTime } from '../../components/RelativeTime.jsx';
 import { StashSelection, paths } from '../../paths.js';
 import { useRepositoryContext } from './RepositoryContext.js';
+import { StashBranchWarning, StashRepositoryDots } from './StashRepositories.jsx';
 import { useStashMenu } from './useStashMenu.js';
 import styles from './StashList.module.css';
 
@@ -60,7 +61,11 @@ function StashRow({ stash, selected, onPreview }) {
       >
         <span className={styles.message}>{stash.message}</span>
         <span className={styles.meta}>
-          {stash.repository && `${stash.repository} · `}
+          {stash.repositories && (
+            <>
+              <StashRepositoryDots stash={stash} /> <StashBranchWarning stash={stash} /> ·{' '}
+            </>
+          )}
           {stash.branch && `${stash.branch} · `}
           <RelativeTime date={stash.date} />
         </span>
@@ -70,13 +75,20 @@ function StashRow({ stash, selected, onPreview }) {
 }
 
 export function StashList({ stashes }) {
+  const { repository } = useRepositoryContext();
   const { openHash, toggle } = useStashPreview();
-  if (stashes.length === 0) return <p className={styles.empty}>No stashes</p>;
+  if (stashes.length === 0) {
+    return (
+      <p className={styles.empty}>
+        {repository.isMono ? 'No stashes across repositories' : 'No stashes'}
+      </p>
+    );
+  }
   return (
     <ul className={styles.list}>
       {stashes.map((stash) => (
         <StashRow
-          key={stash.ref}
+          key={stash.hash}
           stash={stash}
           selected={Boolean(openHash) && stash.hash === openHash}
           onPreview={toggle}

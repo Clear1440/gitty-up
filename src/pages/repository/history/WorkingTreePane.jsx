@@ -252,22 +252,20 @@ export function WorkingTreePane({ onClose, resizeHandle }) {
         </p>
         {hasFiles && (
           <div className={stashStyles.actions}>
-            {/* Stashes and patches belong to one repository, so a mono repo leaves them out. */}
+            <PaneAction
+              label="Stash all changes"
+              icon={<InboxOutlined />}
+              loading={pendingAction === 'stash'}
+              disabled={isBusy || Boolean(status.operation)}
+              onClick={() => openDialog('stash')}
+            />
+            {/* A patch is of one repository's files, so a mono repo leaves it out. */}
             {!repository.isMono && (
-              <>
-                <PaneAction
-                  label="Stash all changes"
-                  icon={<InboxOutlined />}
-                  loading={pendingAction === 'stash'}
-                  disabled={isBusy || Boolean(status.operation)}
-                  onClick={() => openDialog('stash')}
-                />
-                <PaneAction
-                  label="Save as patch"
-                  icon={<FileTextOutlined />}
-                  onClick={() => savePatch({ source: 'uncommitted' })}
-                />
-              </>
+              <PaneAction
+                label="Save as patch"
+                icon={<FileTextOutlined />}
+                onClick={() => savePatch({ source: 'uncommitted' })}
+              />
             )}
             <PaneAction
               label="Discard all changes…"

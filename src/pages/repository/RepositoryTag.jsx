@@ -9,6 +9,18 @@ export function useRepositoryColor(name) {
   return mapRepositoryColors(status?.mono).get(name) ?? null;
 }
 
+/** A dot in a repository's color, for where its name doesn't fit. */
+export function RepositoryDot({ name }) {
+  const color = useRepositoryColor(name);
+  return (
+    <span
+      className={styles.dot}
+      style={color ? { '--repository-color': color } : undefined}
+      aria-hidden
+    />
+  );
+}
+
 /**
  * Names the repository a commit in a mono repo belongs to, in that repository's own
  * color, which it keeps everywhere in the history.

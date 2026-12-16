@@ -1,6 +1,7 @@
 import { ApiError } from '../errors.js';
 import { groupIdsOf } from '../store/repositoryStore.js';
 import { AsyncHelper } from '../utils/AsyncHelper.js';
+import { DateHelper } from '../utils/DateHelper.js';
 import { TextHelper } from '../utils/TextHelper.js';
 import { FindByHash, FindByTime } from './commitPosition.js';
 import { GitRefHelper } from './GitRefHelper.js';
@@ -13,6 +14,7 @@ import {
   mergeBranches,
   mergeStatuses,
   toMonoCommit,
+  toMonoFile,
   toMonoHash,
 } from './monoMerge.js';
 import { GIT_CONCURRENCY } from './runGit.js';
@@ -64,6 +66,14 @@ export async function resolveMono(store, group) {
     members: repositories.filter(({ branch }) => branch === group.monoBranch),
     leftOut: repositories.filter(({ branch }) => branch !== group.monoBranch),
     setBranch: (branch) => store.setMonoBranch(group.id, branch),
+    groupId: group.id,
+    stashGroups: {
+      list: () => store.listStashGroups(group.id),
+      get: (id) => store.getStashGroup(id),
+      add: (stashGroup) => store.addStashGroup({ ...stashGroup, groupId: group.id }),
+      update: (id, entries) => store.updateStashGroup(id, entries),
+      remove: (id) => store.removeStashGroup(id),
+    },
   };
 }
 
@@ -154,25 +164,34 @@ async function allOrNone(members, action, undo, describeFailure) {
   }
 }
 
-function findMember(mono, monoPath) {
+/** Finds which of `repositories` a mono path is in, and its path in there. */
+function findByPrefix(repositories, monoPath) {
   const separator = monoPath.indexOf('/');
   const prefix = monoPath.slice(0, separator);
-  const member = mono.members.find((candidate) => candidate.prefix === prefix);
+  const member = repositories.find((candidate) => candidate.prefix === prefix);
   if (separator === -1 || !member) {
     throw ApiError.badRequest(`${monoPath} is not in this mono repo.`);
   }
   return { member, path: monoPath.slice(separator + 1) };
 }
 
-/** Runs an action per member with that member's own paths, or on all with no paths. */
-function onPaths(mono, paths, action) {
-  if (!paths) return forEachMember(mono.members, (member) => action(member, undefined));
+const findMember = (mono, monoPath) => findByPrefix(mono.members, monoPath);
 
+/** Sorts mono paths by the member they are in, as that member's own paths. */
+function groupByMember(mono, paths) {
   const byMember = new Map();
   for (const monoPath of paths) {
     const { member, path } = findMember(mono, monoPath);
     byMember.set(member, [...(byMember.get(member) ?? []), path]);
   }
+  return byMember;
+}
+
+/** Runs an action per member with that member's own paths, or on all with no paths. */
+function onPaths(mono, paths, action) {
+  if (!paths) return forEachMember(mono.members, (member) => action(member, undefined));
+
+  const byMember = groupByMember(mono, paths);
   return forEachMember([...byMember.keys()], (member) => action(member, byMember.get(member)));
 }
 
@@ -850,24 +869,358 @@ export async function undoCommit() {
   throw ApiError.badRequest('Open the repository on its own to undo a commit.');
 }
 
+// Stashes
+
+const GROUP_STASH = /^group-([0-9a-f]{12})$/;
+
+const toGroupStashId = ({ id }) => `group-${id}`;
+
 /**
- * Stashes are kept to each repository on its own. Across a mono repo, a stash or pop
- * touches several repositories at once, and it is easy to restore one into the wrong place.
+ * The live stashes of `repositories`, by repository id, as `{ repository, stashes }`.
+ * One that can't be read is left out, which is not the same as having no stashes.
  */
-export async function getStashes() {
-  return [];
+async function readStashes(repositories) {
+  const results = await readEach(
+    repositories.filter(({ missing }) => !missing),
+    async (repository) => {
+      try {
+        return { repository, stashes: await git.getStashes(repository.path) };
+      } catch {
+        return null;
+      }
+    },
+  );
+  return new Map(results.filter(Boolean).map((result) => [result.repository.id, result]));
 }
 
-export async function stashSave() {
-  throw ApiError.badRequest('Open the repository on its own to stash changes.');
+/** Finds the stash each of a stash group's entries stands for, leaving out any that is gone. */
+function findEntries(entries, live) {
+  return entries.flatMap(({ repositoryId, hash }) => {
+    const { repository, stashes = [] } = live.get(repositoryId) ?? {};
+    const stash = stashes.find((candidate) => candidate.hash === hash);
+    return stash ? [{ repository, stash }] : [];
+  });
 }
 
-export async function stashApply() {
-  throw ApiError.badRequest('Open the repository on its own to apply a stash.');
+function describeStashRepository(mono, { repository, stash }) {
+  const { id, name, prefix, slot, branch: currentBranch } = repository;
+  return {
+    id,
+    name,
+    prefix,
+    slot,
+    ref: stash.ref,
+    hash: stash.hash,
+    branch: stash.branch,
+    currentBranch,
+    onDifferentBranch: currentBranch !== mono.branch,
+  };
 }
 
-export async function stashPop() {
-  throw ApiError.badRequest('Open the repository on its own to restore a stash.');
+/** The commit a stash was made on, as the mono repo's history names it. */
+const toMonoBase = ({ repository, stash }) =>
+  stash.parents[0] ? [toMonoHash(repository, stash.parents[0])] : [];
+
+function toGroupStash(mono, stashGroup, targets) {
+  const id = toGroupStashId(stashGroup);
+  const [{ stash: first }] = targets;
+  return {
+    ref: id,
+    hash: id,
+    message: stashGroup.message || first.message,
+    branch: stashGroup.branch ?? first.branch,
+    date: stashGroup.createdAt,
+    parents: targets.flatMap(toMonoBase),
+    repositories: targets.map((target) => describeStashRepository(mono, target)),
+  };
+}
+
+/** A stash left in only one repository is that repository's own, so the group is forgotten. */
+async function saveEntries(mono, { id }, entries) {
+  if (entries.length > 1) await mono.stashGroups.update(id, entries);
+  else await mono.stashGroups.remove(id);
+}
+
+/**
+ * Drops entries whose stash is gone, as after a pop in the repository's own tab or a
+ * terminal, and answers with those left. Entries of a repository that can't be read just
+ * now are kept, as it may only be on a drive that isn't plugged in.
+ */
+async function tidyStashGroup(mono, stashGroup, live) {
+  const entries = stashGroup.entries.filter(({ repositoryId, hash }) => {
+    const found = live.get(repositoryId);
+    return !found || found.stashes.some((stash) => stash.hash === hash);
+  });
+  if (entries.length < stashGroup.entries.length || entries.length < 2) {
+    // Only housekeeping, so failing to write it is no reason to fail to list the stashes.
+    await saveEntries(mono, stashGroup, entries).catch(() => {});
+  }
+  return entries;
+}
+
+/**
+ * The stashes made across two or more of the group's repositories, newest first. One that
+ * is only in a single repository belongs in that repository's own tab, as does what is
+ * left of one here once all but one repository's part is gone.
+ *
+ * Repositories on another branch count too, or a stash would disappear whenever one of
+ * them switched. A stash's `hash` and `ref` are both an id that lasts, never git's own
+ * "stash@{0}", which comes to mean another stash as others are added and removed.
+ */
+export async function getStashes(mono) {
+  // Groups first: one saved between the two reads would look as if its stashes were gone.
+  const stashGroups = await mono.stashGroups.list();
+  const live = await readStashes(mono.repositories);
+  const inGroup = new Set(mono.repositories.map(({ id }) => id));
+
+  const listed = [];
+  for (const stashGroup of stashGroups) {
+    const entries = await tidyStashGroup(mono, stashGroup, live);
+    const here = entries.filter(({ repositoryId }) => inGroup.has(repositoryId));
+    const targets = findEntries(here, live);
+    if (here.length > 1 && targets.length > 0) {
+      listed.push(toGroupStash(mono, stashGroup, targets));
+    }
+  }
+  return listed.sort((a, b) => DateHelper.newestFirst(a.date, b.date));
+}
+
+/** The record of the stash group that `ref` names, which has to be one of this mono repo's. */
+async function findStashGroup(mono, ref) {
+  const [, id] = GROUP_STASH.exec(ref) ?? [];
+  if (!id) throw ApiError.badRequest(`Invalid stash: ${ref}`);
+  const stashGroup = await mono.stashGroups.get(id);
+  if (stashGroup?.groupId !== mono.groupId) {
+    throw ApiError.notFound('That stash no longer exists.');
+  }
+  return stashGroup;
+}
+
+/**
+ * What a stash from getStashes is made of: each repository in it with its git stash, as
+ * `targets`, and its `stashGroup`. `repositoryIds` narrows it to some of them.
+ */
+async function resolveStash(mono, ref, { repositoryIds } = {}) {
+  const stashGroup = await findStashGroup(mono, ref);
+  let { entries } = stashGroup;
+  if (repositoryIds) {
+    entries = entries.filter(({ repositoryId }) => repositoryIds.includes(repositoryId));
+  }
+
+  const ids = new Set(entries.map(({ repositoryId }) => repositoryId));
+  const targets = findEntries(
+    entries,
+    await readStashes(mono.repositories.filter(({ id }) => ids.has(id))),
+  );
+  if (targets.length === 0) throw ApiError.notFound('That stash no longer exists.');
+  return { stashGroup, targets };
+}
+
+/** Like forEachMember, for a stash's targets. `action` gets the repository and its stash. */
+function forEachTarget(targets, action, options) {
+  return forEachMember(
+    targets.map(({ repository, stash }) => ({ ...repository, stash })),
+    ({ stash, ...repository }) => action(repository, stash),
+    options,
+  );
+}
+
+/** Git's own name for a stash right now, or null when it is gone. */
+async function currentStashRef({ path }, { hash }) {
+  return (await git.getStashes(path)).find((stash) => stash.hash === hash)?.ref ?? null;
+}
+
+async function applyTarget(repository, stash) {
+  const ref = await currentStashRef(repository, stash);
+  if (!ref) throw ApiError.gitFailure('That stash no longer exists.');
+  await git.stashApply(repository.path, { ref });
+}
+
+/** Deletes each target's git stash, and takes those that went out of their stash group. */
+async function dropTargets({ stashGroup, targets }, mono, options) {
+  const dropped = new Set();
+  try {
+    await forEachTarget(
+      targets,
+      async (repository, stash) => {
+        const ref = await currentStashRef(repository, stash);
+        // One that is gone already is what was asked for.
+        if (ref) await git.stashDrop(repository.path, { ref });
+        dropped.add(repository.id);
+      },
+      options,
+    );
+  } finally {
+    if (dropped.size > 0) {
+      await saveEntries(
+        mono,
+        stashGroup,
+        stashGroup.entries.filter(({ repositoryId }) => !dropped.has(repositoryId)),
+      );
+    }
+  }
+}
+
+/**
+ * Checks every repository before any of them is touched, so that one which can't take its
+ * changes back stops them all alike. A repository on another branch than the mono repo's
+ * would get changes meant for elsewhere, so that takes `allowBranchMismatch`.
+ */
+async function assertCanRestore(mono, targets, { allowBranchMismatch }) {
+  const elsewhere = targets.filter(({ repository }) => repository.branch !== mono.branch);
+  if (elsewhere.length > 0 && !allowBranchMismatch) {
+    const lines = elsewhere.map(({ repository: { name, branch } }) =>
+      branch ? `${name} is on ${branch}, not ${mono.branch}.` : `${name} is not on a branch.`,
+    );
+    throw ApiError.badRequest(['Nothing was restored.', ...lines].join('\n'));
+  }
+  assertNotBusy(await readStatuses(targets.map(({ repository }) => repository)), 'restoring a stash');
+}
+
+/** Stops on a conflict or an unfinished merge. `statuses` are from readStatuses. */
+function assertNotBusy(statuses, doing) {
+  const busy = statuses.filter(
+    ({ status }) => status.operation || status.conflicted.length > 0,
+  );
+  if (busy.length === 0) return;
+  const names = namesOf(busy.map(({ member }) => member));
+  throw ApiError.gitFailure(`Finish or resolve what is under way in ${names} before ${doing}.`);
+}
+
+/** The members to stash, each with its `ownPaths`, or undefined for all of its changes. */
+async function findStashable(mono, paths) {
+  if (paths) {
+    const byMember = groupByMember(mono, paths);
+    const statuses = await readStatuses([...byMember.keys()]);
+    return statuses.map((result) => ({ ...result, ownPaths: byMember.get(result.member) }));
+  }
+  const statuses = await readStatuses(mono.members);
+  return statuses.filter(
+    ({ status }) => status.staged.length + status.unstaged.length + status.conflicted.length > 0,
+  );
+}
+
+/** Puts back what stashSave just set aside, staged files staged again if git can. */
+async function unstash(repository, hash) {
+  const pop = async (keepIndex) => {
+    const ref = await currentStashRef(repository, { hash });
+    await git.stashPop(repository.path, { ref, keepIndex });
+  };
+  await pop(true).catch(() => pop(false));
+}
+
+/**
+ * Stashes every repository with changes, or with `paths` those files' repositories. Each
+ * keeps a git stash of its own, and more than one are tied together as a stash group, to
+ * show and act as one stash here. If any can't be stashed, the rest are put back.
+ */
+export async function stashSave(mono, { message, paths }) {
+  const stashable = await findStashable(mono, paths);
+  const nothing = paths
+    ? 'Those files have no changes to stash.'
+    : 'There are no changes to stash.';
+  if (stashable.length === 0) throw ApiError.gitFailure(nothing);
+  assertNotBusy(stashable, 'stashing');
+
+  const entries = [];
+  const keptIn = [];
+  await allOrNone(
+    stashable.map(({ member, ownPaths }) => ({ ...member, ownPaths })),
+    async ({ id, path, ownPaths }) => {
+      const { hash } = await git.stashSave(path, { message, paths: ownPaths });
+      if (hash) entries.push({ repositoryId: id, hash });
+    },
+    async (repository) => {
+      const entry = entries.find(({ repositoryId }) => repositoryId === repository.id);
+      if (entry) await unstash(repository, entry.hash).catch(() => keptIn.push(repository));
+    },
+    ({ name }) =>
+      [
+        keptIn.length > 0 && `The changes in ${namesOf(keptIn)} are still in a stash there.`,
+        `${keptIn.length > 0 ? 'The rest' : 'Everything'} was left as it was, because ${name} could not be stashed.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+  );
+  if (entries.length === 0) throw ApiError.gitFailure(nothing);
+  if (entries.length === 1) return;
+  await mono.stashGroups.add({ message: message?.trim() || null, branch: mono.branch, entries });
+}
+
+/** Restores a stash in each of its repositories, or those in `repositoryIds`, and keeps it. */
+export async function stashApply(mono, { ref, repositoryIds, allowBranchMismatch = false }) {
+  const { targets } = await resolveStash(mono, ref, { repositoryIds });
+  await assertCanRestore(mono, targets, { allowBranchMismatch });
+  await forEachTarget(targets, applyTarget, { doneIn: 'Applied the stash in' });
+}
+
+/**
+ * Restores a stash and removes it. Without `ref`, uses the latest. Git's own pop would
+ * remove it from the repositories it worked in and keep it in those it didn't, so this
+ * applies it everywhere first, and only then removes it.
+ */
+export async function stashPop(mono, { ref, repositoryIds, allowBranchMismatch = false } = {}) {
+  const chosen = ref ?? (await getStashes(mono))[0]?.ref;
+  if (!chosen) throw ApiError.gitFailure('There are no stashes across repositories to restore.');
+
+  const { stashGroup, targets } = await resolveStash(mono, chosen, { repositoryIds });
+  await assertCanRestore(mono, targets, { allowBranchMismatch });
+  await forEachTarget(targets, applyTarget, {
+    doneIn: 'Applied the stash in',
+    nextStep: targets.length > 1 ? 'No part of the stash has been removed.' : '',
+  });
+  await dropTargets({ stashGroup, targets }, mono, {
+    doneIn: 'The changes are back, and the stash was removed from',
+  });
+}
+
+export async function stashDrop(mono, { ref, repositoryIds }) {
+  const resolved = await resolveStash(mono, ref, { repositoryIds });
+  await dropTargets(resolved, mono, { doneIn: 'Deleted the stash in' });
+}
+
+/** What a stash holds in all of its repositories, each file under its repository's folder. */
+export async function getStashDetails(mono, hash) {
+  const { targets } = await resolveStash(mono, hash);
+  const lists = await readEach(targets, async ({ repository, stash }) => {
+    const { files } = await git.getStashDetails(repository.path, stash.hash);
+    return files.map(toMonoFile(repository));
+  });
+  return { hash, files: lists.flat() };
+}
+
+/** The git stash holding a file, and the file's path in its own repository. */
+async function findStashedFile(mono, { hash, filePath, originalPath }) {
+  // Not only the members, as a stash can be from a repository now on another branch.
+  const repositories = mono.repositories.filter(({ missing }) => !missing);
+  const { member, path } = findByPrefix(repositories, filePath);
+  const { targets } = await resolveStash(mono, hash);
+  const target = targets.find(({ repository }) => repository.id === member.id);
+  if (!target) throw ApiError.badRequest(`${filePath} is not in that stash.`);
+  return {
+    repoPath: member.path,
+    file: {
+      hash: target.stash.hash,
+      filePath: path,
+      originalPath: originalPath && findByPrefix(repositories, originalPath).path,
+    },
+  };
+}
+
+export async function getStashDiff(mono, { hash, filePath, originalPath, ...options }) {
+  const { repoPath, file } = await findStashedFile(mono, { hash, filePath, originalPath });
+  return git.getStashDiff(repoPath, { ...options, ...file });
+}
+
+export async function getStashImage(mono, { hash, filePath, originalPath, ...options }) {
+  const { repoPath, file } = await findStashedFile(mono, { hash, filePath, originalPath });
+  return git.getStashImage(repoPath, { ...options, ...file });
+}
+
+/** Takes a stash apart. Each repository keeps its git stash, in its own tab. */
+export async function ungroupStash(mono, { ref }) {
+  const stashGroup = await findStashGroup(mono, ref);
+  await mono.stashGroups.remove(stashGroup.id);
 }
 
 /**
@@ -905,22 +1258,6 @@ export const removeWorktree = notForMono;
 export const lockWorktree = notForMono;
 export const unlockWorktree = notForMono;
 export const pruneWorktrees = notForMono;
-
-export async function stashDrop() {
-  throw ApiError.badRequest('Open the repository on its own to delete a stash.');
-}
-
-export async function getStashDetails() {
-  throw ApiError.badRequest('Open the repository on its own to see a stash.');
-}
-
-export async function getStashDiff() {
-  throw ApiError.badRequest('Open the repository on its own to see a stash.');
-}
-
-export async function getStashImage() {
-  throw ApiError.badRequest('Open the repository on its own to see a stash.');
-}
 
 /** A patch spans one repository's files, so it belongs to that repository's own tab. */
 export async function createPatch() {

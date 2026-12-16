@@ -29,6 +29,7 @@ const KEEPS_HISTORY = new Set([
   'createTag',
   'pushTag',
   'deleteTag',
+  'ungroupStash',
   'addWorktree',
   'removeWorktree',
   'lockWorktree',

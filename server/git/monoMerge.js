@@ -25,7 +25,8 @@ export const toMonoHash = (member, hash) => `${member.id}-${hash}`;
 
 const toMonoPath = (member, path) => `${member.prefix}/${path}`;
 
-function toMonoFile(member) {
+/** Turns one member's file into the mono repo's, under the member's folder. */
+export function toMonoFile(member) {
   return (file) => ({
     ...file,
     path: toMonoPath(member, file.path),
