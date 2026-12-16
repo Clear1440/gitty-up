@@ -38,7 +38,10 @@ export function useIsAutoFetching(repositoryId) {
  */
 function refreshRepository(queryClient, repositoryId) {
   return Promise.all([
-    refreshTogether(queryClient, queryKeys.repository(repositoryId)),
+    refreshTogether(queryClient, queryKeys.repository(repositoryId), {
+      isSuperseded: () =>
+        queryClient.isMutating({ mutationKey: mutationKeys.gitAction(repositoryId) }) > 0,
+    }),
     queryClient.invalidateQueries({ queryKey: queryKeys.repositoryList(), refetchType: 'none' }),
   ]);
 }

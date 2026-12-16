@@ -6,6 +6,11 @@ version's section.
 
 ## Unreleased
 
+### Fixed
+
+- **Stage, unstage or discard files as fast as you can click.** Each file moves as soon as you
+  click, and the buttons on the others stay ready instead of greying out until git is done.
+
 ## 0.4.4 - 2026-12-15
 
 ### Added
