@@ -15,6 +15,9 @@ import { ValidationHelper } from '../utils/ValidationHelper.js';
 const DEFAULT_COMMIT_PAGE_SIZE = 100;
 const MAX_COMMIT_PAGE_SIZE = 500;
 /** The labels a group can be colored with. The page picks the shade for each. */
+/** Whose .env files a hotswap uses: those already here, or the worktree's. */
+const ENV_CHOICES = ['mine', 'theirs'];
+
 const GROUP_COLORS =['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
 
 async function assertGroupsExist(store, groupIds) {
@@ -681,20 +684,22 @@ function createGitRouter(settings) {
   answeringAction(
     router,
     '/worktrees/hotswap/in',
-    (service, target, { path: folder, mode, allowLargeUntracked }) =>
+    (service, target, { path: folder, mode, allowLargeUntracked, envChoice }) =>
       service.swapInWorktree(target, {
         folder: ValidationHelper.requireString(folder, 'path'),
         mode: ValidationHelper.optionalChoice(mode, 'mode', ['preview', 'takeover']) ?? 'preview',
         allowLargeUntracked: allowLargeUntracked === true,
+        envChoice: ValidationHelper.optionalChoice(envChoice, 'envChoice', ENV_CHOICES),
       }),
   );
   answeringAction(
     router,
     '/worktrees/hotswap/refresh',
-    (service, target, { force, allowLargeUntracked }) =>
+    (service, target, { force, allowLargeUntracked, envChoice }) =>
       service.refreshHotswapPreview(target, {
         force: force === true,
         allowLargeUntracked: allowLargeUntracked === true,
+        envChoice: ValidationHelper.optionalChoice(envChoice, 'envChoice', ENV_CHOICES),
       }),
   );
   // Answers `{ restoredBranch, restoredCommit, detachedReason, changedDependencyFiles }`.

@@ -65,6 +65,36 @@ describe('double-clicking a branch', () => {
   });
 });
 
+describe('describing .env files', () => {
+  it('says that the worktree’s own are in use', () => {
+    const { hotswap } = swapped('preview');
+    const using = (envFiles) =>
+      HotswapHelper.describeSource({ ...hotswap, source: { ...hotswap.source, envFiles } });
+    expect(HotswapHelper.describeSource(hotswap)).toBe('agent');
+    expect(using([])).toBe('agent');
+    expect(using(['.env'])).toBe('agent with its own .env file');
+    expect(using(['.env', 'api/.env'])).toBe('agent with its own .env files');
+  });
+
+  it('words the choice by how many differ, and whether any are here', () => {
+    const here = { path: '.env', isMissing: false };
+    const missing = { path: '.env.local', isMissing: true };
+    const describeChoice = (...files) => HotswapHelper.describeEnvChoice('agent', files);
+    expect(describeChoice(here)).toMatchObject({ title: 'agent has its own .env', mine: 'Keep mine' });
+    expect(describeChoice(here, missing)).toMatchObject({
+      title: 'agent has its own .env files',
+      mine: 'Keep mine',
+    });
+    expect(describeChoice(missing)).toMatchObject({
+      title: "agent has a .env.local that this folder doesn't",
+      mine: 'Leave out',
+    });
+    expect(describeChoice(missing, { ...missing, path: 'api/.env' }).title).toBe(
+      "agent has some .env files that this folder doesn't",
+    );
+  });
+});
+
 describe('describing what is parked', () => {
   it('names the branch or commit, and counts what is uncommitted', () => {
     const { hotswap } = swapped('preview');

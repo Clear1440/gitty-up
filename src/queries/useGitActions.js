@@ -240,17 +240,20 @@ const GIT_ACTIONS = {
   hotswapIn: {
     run: gitApi.hotswapIn,
     title: 'Hotswap',
+    blockedTitle: ({ name }) => `Can't hotswap ${name}`,
     success: ({ name, mode }, result) =>
       `${mode === 'takeover' ? 'Took over the branch of' : 'Previewing'} ${name}${dependencyNote(result)}`,
   },
   hotswapRefresh: {
     run: gitApi.hotswapRefresh,
     title: 'Refresh preview',
+    blockedTitle: ({ name }) => `Can't refresh from ${name}`,
     success: ({ name }, result) => `Refreshed the preview of ${name}${dependencyNote(result)}`,
   },
   hotswapOut: {
     run: gitApi.hotswapOut,
     title: 'Swap back',
+    blockedTitle: () => "Can't swap back yet",
     // Work that couldn't go back on its branch is explained by whoever ran this instead.
     success: (_input, result) =>
       result.detachedReason
@@ -348,7 +351,7 @@ export function useGitActions(repositoryId) {
       // A retry that worked has dealt with whatever this action last left unfinished.
       notification.destroy(partialKey(repositoryId, name));
     },
-    onError: (error, { name, isUndo, handledCodes = [] }) => {
+    onError: (error, { name, input, isUndo, handledCodes = [] }) => {
       // A failed merge or pull can still have moved things, so earlier steps may no longer apply.
       if (!isUndo) recordFailedAction(repositoryId, name);
       const { title } = GIT_ACTIONS[name];
@@ -367,6 +370,14 @@ export function useGitActions(repositoryId) {
           description: error.message,
           style: MULTILINE,
           // There is a step left to take, so this stays until it has been read.
+          duration: 0,
+        });
+      } else if (error.code === 'HOTSWAP_BLOCKED') {
+        // It held off to protect a file, so this must not read as something breaking. It
+        // stays until it has been read, as it says what to do.
+        notification.warning({
+          title: GIT_ACTIONS[name].blockedTitle(input ?? {}),
+          description: error.message,
           duration: 0,
         });
       } else {

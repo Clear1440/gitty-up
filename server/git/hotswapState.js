@@ -63,6 +63,7 @@ export async function clearHotswap(commonDir) {
  * here, which takes the main working tree. While one is `active`, `isHost` marks the main
  * working tree and `isSource` the one swapped in. `interrupted` means it was cut off
  * partway, by a crash or a locked file, and swapping back is what puts things right.
+ * `source.envFiles` are the .env files of its own that are used here.
  */
 export async function getHotswapStatus(repoPath) {
   const { commonDir, isLinked } = await locateGitDir(repoPath);
@@ -92,6 +93,9 @@ export async function getHotswapStatus(repoPath) {
       branch: source.branch,
       headHash: source.headHash,
       hadChanges: source.hasChanges,
+      envFiles: (state.env ?? [])
+        .filter((entry) => entry.choice === 'theirs' && entry.answer === 'theirs')
+        .map((entry) => entry.path),
     },
   };
 }

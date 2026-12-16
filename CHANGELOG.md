@@ -16,6 +16,9 @@ version's section.
   well, to commit and push from there. Swapping back returns it to its worktree.
 - **Edits made during a hotswap are never dropped unasked.** Swapping back offers to carry them over
   to the worktree or discard them.
+- **Choose whose `.env` to run with.** When a worktree's `.env` files differ from yours, a hotswap
+  asks whether to keep yours or use the worktree's. Yours always come back when you swap back, and
+  never end up in a commit on a branch that tracks them.
 - **Stash across a mono repo.** Stashing sets aside the changes in every repository that has some, as
   one stash you can look through, apply, pop or delete together, or one repository at a time. A pop
   that conflicts anywhere keeps the whole stash, and restoring onto another branch asks first.

@@ -6,6 +6,7 @@ import { CreateWorktreeDialog } from './CreateWorktreeDialog.jsx';
 import { DeleteBranchDialog } from './DeleteBranchDialog.jsx';
 import { DeleteRemoteBranchDialog } from './DeleteRemoteBranchDialog.jsx';
 import { DeleteTagDialog } from './DeleteTagDialog.jsx';
+import { HotswapEnvDialog } from './HotswapEnvDialog.jsx';
 import { MergeDialog } from './MergeDialog.jsx';
 import { MergeIntoDialog } from './MergeIntoDialog.jsx';
 import { MonoStashActionDialog } from './MonoStashActionDialog.jsx';
@@ -28,6 +29,7 @@ const DIALOGS = {
   deleteBranch: DeleteBranchDialog,
   deleteRemoteBranch: DeleteRemoteBranchDialog,
   deleteTag: DeleteTagDialog,
+  hotswapEnv: HotswapEnvDialog,
   merge: MergeDialog,
   mergeInto: MergeIntoDialog,
   monoStashAction: MonoStashActionDialog,

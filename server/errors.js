@@ -68,6 +68,20 @@ export class ApiError extends Error {
     return new ApiError(409, 'HOTSWAP_TOO_LARGE', message);
   }
 
+  /**
+   * The worktree to hotswap has .env files that differ from those here, so the client asks
+   * whose to use. `details.files` lists them as `{ path, isMissing }`, where `isMissing`
+   * means that there is none here.
+   */
+  static hotswapEnv(message, details) {
+    return new ApiError(409, 'HOTSWAP_ENV', message, details);
+  }
+
+  /** A hotswap would overwrite a file git ignores. It stopped first, so this is no failure. */
+  static hotswapBlocked(message) {
+    return new ApiError(409, 'HOTSWAP_BLOCKED', message);
+  }
+
   /** A hosting service such as GitHub turned a request down, and said why. */
   static hostRefused(message) {
     return new ApiError(409, 'HOST_REFUSED', message);

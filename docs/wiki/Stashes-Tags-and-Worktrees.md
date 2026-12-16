@@ -76,9 +76,26 @@ Start one from the main folder's tab:
 If you edited files during a hotswap, swapping back asks whether to carry the edits over to the
 worktree or discard them. Other branches can't be checked out until you swap back.
 
-Ignored files, such as `node_modules` and `.env`, stay where they are. When the swap changes a file
-such as `package.json`, the message says so, as you may need to install again. A hotswap that would
-overwrite an ignored file stops before changing anything.
+Deleting the worktree during a hotswap loses nothing of yours. Your parked work is kept in the main
+repository, so **Swap back** still works. Edits made in a preview then have nowhere to be carried to, so
+commit them to a new branch first, or discard them.
+
+Ignored files, such as `node_modules`, stay where they are. When the swap changes a file such as
+`package.json`, the message says so, as you may need to install again. A hotswap that would overwrite
+an ignored file stops before changing anything, except for `.env` files.
+
+### `.env` files
+
+Your `.env` files stay in place too, unless the worktree has some that differ. This goes for variants
+such as `.env.local` as well, in any folder. The hotswap then asks whose to use:
+
+- **Keep mine** runs the worktree's code with yours. If its branch tracks the file, yours is hidden from
+  git until you swap back, so it can't be committed there by accident.
+- **Use the worktree's** sets yours aside, inside the `.git` folder and outside git's history, and puts
+  them back when you swap back. Edits to the worktree's are asked about like any others.
+
+Refreshing a preview doesn't ask again about the same files. To choose differently, swap back and start
+over.
 
 If your branch moved or was deleted meanwhile, your work is restored on the commit it was on, on no
 branch, and a message says why. Mono-repo tabs can't start a hotswap. Open the repository's own tab

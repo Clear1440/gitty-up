@@ -162,6 +162,19 @@ export async function listTree(repoPath, tree) {
   });
 }
 
+const dropFromIndex = (onCopy, paths) =>
+  onCopy(['update-index', '--force-remove', '-z', '--stdin'], { input: joinNul(paths) });
+
+/** A tree without the files in `paths`. */
+export async function omitFiles(repoPath, tree, paths) {
+  if (paths.length === 0) return tree;
+  return withIndexCopy(repoPath, async (onCopy) => {
+    await onCopy(['read-tree', tree]);
+    await dropFromIndex(onCopy, paths);
+    return (await onCopy(['write-tree'])).trim();
+  });
+}
+
 /** Whether `filePath` is one of `entries` or inside one: "a.log", or a folder as "build/". */
 export function createPathMatcher(entries = []) {
   const files = new Set(entries.filter((entry) => !entry.endsWith('/')));
@@ -249,7 +262,7 @@ export class UntrackedTooLarge extends Error {
   }
 }
 
-async function capture(repoPath, { isKept, maxUntrackedBytes, exact }) {
+async function capture(repoPath, { isKept, unread, maxUntrackedBytes, exact }) {
   const [headHash, headTree, branch] = await Promise.all([
     resolveObject(repoPath, 'HEAD'),
     resolveObject(repoPath, 'HEAD^{tree}'),
@@ -257,6 +270,7 @@ async function capture(repoPath, { isKept, maxUntrackedBytes, exact }) {
   ]);
 
   return withIndexCopy(repoPath, async (onCopy) => {
+    if (unread.length > 0) await dropFromIndex(onCopy, unread);
     const indexTree = (await onCopy(['write-tree'])).trim();
 
     // A file untracked by `git rm --cached` and then ignored is in neither list below, yet
@@ -266,6 +280,7 @@ async function capture(repoPath, { isKept, maxUntrackedBytes, exact }) {
     );
     const stillThere = [];
     for (const { path: filePath } of unstaged) {
+      if (isKept(filePath)) continue;
       const stats = await lstat(repoPath, filePath);
       if (stats && !stats.isDirectory()) stillThere.push(filePath);
     }
@@ -296,7 +311,14 @@ async function capture(repoPath, { isKept, maxUntrackedBytes, exact }) {
       diffTrees(repoPath, indexTree, workTree),
     ]);
     const changed = new Set(changes.flat().map((change) => change.path));
-    const exactTree = exact ? await keepExactBytes(repoPath, onCopy, workTree, changed) : null;
+    const exactTree = exact
+      ? await keepExactBytes(
+          repoPath,
+          onCopy,
+          workTree,
+          [...changed].filter((filePath) => !isKept(filePath)),
+        )
+      : null;
     return {
       branch,
       headHash,
@@ -317,15 +339,17 @@ const CAPTURE_ATTEMPTS = 3;
  * what is staged, and `workTree` the files as they are, untracked ones included and
  * ignored ones not. `exactTree` is the changed ones byte for byte: see keepExactBytes.
  *
- * Untracked files in `kept`, a list as listIgnored gives, are left out. `exact: false` is
- * quicker, for looking only and not for putting back. An AI tool may be writing here
- * meanwhile, so a file that goes away halfway through means another try.
+ * Untracked files in `kept`, a list as listIgnored gives, are left out, and so are those
+ * in `unread`, even if tracked, whose contents never reach git. `exact: false` is quicker,
+ * for looking only and not for putting back. An AI tool may be writing here meanwhile, so a
+ * file that goes away halfway through means another try.
  */
 export async function captureSnapshot(
   repoPath,
-  { kept = [], maxUntrackedBytes, exact = true } = {},
+  { kept = [], unread = [], maxUntrackedBytes, exact = true } = {},
 ) {
-  const options = { isKept: createPathMatcher(kept), maxUntrackedBytes, exact };
+  const isKept = createPathMatcher([...kept, ...unread]);
+  const options = { isKept, unread, maxUntrackedBytes, exact };
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await capture(repoPath, options);
@@ -399,7 +423,8 @@ const REFRESH = [['update-index', '-q', '--refresh'], { allowedExitCodes: [0, 1]
 const REHASH = ['add', '--update', '--', ':/'];
 
 /** Moves the files on an index copy: see moveFiles. */
-async function moveOnCopy(onCopy, from, to, { dryRun = false } = {}) {
+async function moveOnCopy(onCopy, from, to, { dryRun = false, omitted = [] } = {}) {
+  if (omitted.length > 0) await dropFromIndex(onCopy, omitted);
   await onCopy(REHASH);
   await onCopy(['read-tree', '--reset', from]);
   await onCopy(...REFRESH);
@@ -411,6 +436,7 @@ async function moveOnCopy(onCopy, from, to, { dryRun = false } = {}) {
 /** Writes the files in `exactTree` as they were, where git wrote them otherwise. */
 async function writeExactBytes(repoPath, exactTree) {
   const entries = await listTree(repoPath, exactTree);
+  if (entries.length === 0) return;
   const hashes = (
     await git(repoPath, ['hash-object', '--no-filters', '--stdin-paths'], {
       input: `${entries.map((file) => file.path).join('\n')}\n`,
@@ -429,31 +455,53 @@ async function writeExactBytes(repoPath, exactTree) {
  * Rewrites the files that differ between two trees, from what `from` has to what `to`
  * has. Every one is compared with `from` first, and if any has changed since, or an
  * untracked file is in the way, git refuses before it touches anything. Files in neither
- * tree are never looked at. Neither the index nor HEAD moves.
+ * tree are never looked at, nor are those in `omitted`. Neither the index nor HEAD moves.
  */
-export async function moveFiles(repoPath, from, to) {
-  if (from !== to) await withIndexCopy(repoPath, (onCopy) => moveOnCopy(onCopy, from, to));
+export async function moveFiles(repoPath, from, to, { omitted = [], dryRun = false } = {}) {
+  const [before, after] = await omitFromEach(repoPath, [from, to], omitted);
+  if (before === after) return;
+  await withIndexCopy(repoPath, (onCopy) => moveOnCopy(onCopy, before, after, { omitted, dryRun }));
 }
 
+const omitFromEach = (repoPath, trees, paths) =>
+  Promise.all(trees.map((tree) => omitFiles(repoPath, tree, paths)));
+
 /** Fails as moveFiles would, without moving anything. */
-export async function checkMove(repoPath, from, to) {
-  if (from === to) return;
-  await withIndexCopy(repoPath, (onCopy) => moveOnCopy(onCopy, from, to, { dryRun: true }));
+export const checkMove = (repoPath, from, to, { omitted } = {}) =>
+  moveFiles(repoPath, from, to, { omitted, dryRun: true });
+
+/**
+ * Hides files from git, so that it neither reports changes to them nor commits or restores
+ * them. Either mark alone has a command that clears it or looks past it.
+ */
+async function hideFiles(onCopy, paths) {
+  for (const mark of ['--skip-worktree', '--assume-unchanged']) {
+    await onCopy(['update-index', mark, '-z', '--stdin'], { input: joinNul(paths) });
+  }
 }
 
 /**
  * Like moveFiles, all the way to a snapshot: its exact bytes, and staged just as it was.
- * HEAD still doesn't move.
+ * Files in `omitted` are staged as well, only not written, and those in `hidden`, which
+ * must be staged, are hidden from git from then on. HEAD still doesn't move.
  */
-export async function moveToSnapshot(repoPath, from, { workTree, indexTree, exactTree }) {
+export async function moveToSnapshot(
+  repoPath,
+  from,
+  { workTree, indexTree, exactTree },
+  { omitted = [], hidden = [] } = {},
+) {
+  const [before, after] = await omitFromEach(repoPath, [from, workTree], omitted);
+  const exact = exactTree && (await omitFiles(repoPath, exactTree, omitted));
   await withIndexCopy(repoPath, async (onCopy, install) => {
-    await moveOnCopy(onCopy, from, workTree);
-    if (exactTree) {
-      await writeExactBytes(repoPath, exactTree);
+    await moveOnCopy(onCopy, before, after, { omitted });
+    if (exact) {
+      await writeExactBytes(repoPath, exact);
       await onCopy(REHASH);
     }
     // Without -u this leaves the files alone.
     await onCopy(['read-tree', '--reset', indexTree]);
+    if (hidden.length > 0) await hideFiles(onCopy, hidden);
     await onCopy(...REFRESH);
     await install();
   });

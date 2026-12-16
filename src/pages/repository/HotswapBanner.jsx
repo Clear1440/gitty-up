@@ -34,8 +34,8 @@ function HostBanner({ hotswap }) {
   const isPreview = mode === 'preview';
 
   let title = isPreview
-    ? `Previewing ${source.worktreeName}. ${parked} ${hotswap.parked.changedCount > 0 ? 'are' : 'is'} parked.`
-    : `${source.branch} is taken over from ${source.worktreeName}. ${parked} ${hotswap.parked.changedCount > 0 ? 'are' : 'is'} parked.`;
+    ? `Previewing ${HotswapHelper.describeSource(hotswap)}. ${parked} ${hotswap.parked.changedCount > 0 ? 'are' : 'is'} parked.`
+    : `${source.branch} is taken over from ${HotswapHelper.describeSource(hotswap)}. ${parked} ${hotswap.parked.changedCount > 0 ? 'are' : 'is'} parked.`;
   if (interrupted) {
     title = `Hotswapping ${source.worktreeName} was interrupted. Swap back to restore ${parked}.`;
   }

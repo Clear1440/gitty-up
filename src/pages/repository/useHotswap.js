@@ -8,6 +8,8 @@ import { StatusHelper } from './StatusHelper.js';
 const EDITS = 'HOTSWAP_EDITS';
 /** There are a lot of untracked files to copy. */
 const TOO_LARGE = 'HOTSWAP_TOO_LARGE';
+/** The worktree's .env files differ from those here, so someone has to say whose to use. */
+const ENV = 'HOTSWAP_ENV';
 
 /**
  * Swapping a worktree into the main working tree, refreshing it and swapping back, with
@@ -22,34 +24,63 @@ export function useHotswap() {
   const askAboutSize = (error, onOk) =>
     modal.confirm({ title: 'Copy that many files?', content: error.message, okText: 'Copy anyway', onOk });
 
-  const swapIn = async (path, { name, mode = 'preview', allowLargeUntracked }) => {
-    const { error } = await attempt(
+  const askAboutEnv = (error, { name, okText, onChoose }) =>
+    openDialog('hotswapEnv', { name, files: error.details.files, okText, onChoose });
+
+  /**
+   * `answers` are those given so far, `allowLargeUntracked` and `envChoice`. Resolves true
+   * once swapped in, or asking something else.
+   */
+  const swapIn = async (path, { name, mode = 'preview', ...answers }) => {
+    const { ok, error } = await attempt(
       'hotswapIn',
-      { path, name, mode, allowLargeUntracked },
-      { handledCodes: [TOO_LARGE] },
+      { path, name, mode, ...answers },
+      { handledCodes: [TOO_LARGE, ENV] },
     );
+    const goOn = (answer) => swapIn(path, { name, mode, ...answers, ...answer });
     if (error?.code === TOO_LARGE) {
-      askAboutSize(error, () => swapIn(path, { name, mode, allowLargeUntracked: true }));
+      askAboutSize(error, () => goOn({ allowLargeUntracked: true }));
+      return true;
     }
+    if (error?.code === ENV) {
+      askAboutEnv(error, {
+        name,
+        okText: mode === 'takeover' ? 'Take over' : 'Preview',
+        onChoose: (envChoice) => goOn({ envChoice }),
+      });
+      return true;
+    }
+    return ok;
   };
 
-  const refresh = async ({ force, allowLargeUntracked } = {}) => {
+  /** Like swapIn, with `force` as one more answer, to discard edits. */
+  const refresh = async (answers = {}) => {
     const name = status.hotswap.source.worktreeName;
-    const { error } = await attempt(
+    const { ok, error } = await attempt(
       'hotswapRefresh',
-      { name, force, allowLargeUntracked },
-      { handledCodes: [EDITS, TOO_LARGE] },
+      { name, ...answers },
+      { handledCodes: [EDITS, TOO_LARGE, ENV] },
     );
+    const goOn = (answer) => refresh({ ...answers, ...answer });
     if (error?.code === EDITS) {
       confirmDanger({
         title: 'Discard what was done in this preview?',
         content: error.message,
         okText: 'Discard and refresh',
-        onOk: () => refresh({ force: true, allowLargeUntracked }),
+        onOk: () => goOn({ force: true }),
       });
     } else if (error?.code === TOO_LARGE) {
-      askAboutSize(error, () => refresh({ force, allowLargeUntracked: true }));
+      askAboutSize(error, () => goOn({ allowLargeUntracked: true }));
+    } else if (error?.code === ENV) {
+      askAboutEnv(error, {
+        name,
+        okText: 'Refresh',
+        onChoose: (envChoice) => goOn({ envChoice }),
+      });
+    } else {
+      return ok;
     }
+    return true;
   };
 
   /** Resolves true once swapped back. `onChanges` is 'carry' or 'discard', if already chosen. */

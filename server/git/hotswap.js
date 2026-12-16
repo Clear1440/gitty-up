@@ -5,6 +5,21 @@ import { TextHelper } from '../utils/TextHelper.js';
 import { GitRefHelper } from './GitRefHelper.js';
 import { getStatus, getWorktrees, requireWorktree } from './gitService.js';
 import {
+  assertCanCarryEnv,
+  carryEnv,
+  envPathsOf,
+  findEnvEdits,
+  forgetEnv,
+  hiddenPathsOf,
+  markCarried,
+  pathsToLeaveThere,
+  placeEnv,
+  planEnv,
+  restoreEnv,
+  saveEnv,
+  settleEnv,
+} from './hotswapEnv.js';
+import {
   clearHotswap,
   getHotswapStatus,
   locateGitDir,
@@ -26,6 +41,7 @@ import {
   listTree,
   moveFiles,
   moveToSnapshot,
+  omitFiles,
   pinSnapshots,
   readRef,
   renameRef,
@@ -48,6 +64,9 @@ import {
  *
  * Ending a takeover first gives the branch back, which leaves the same thing as a preview.
  * So there is only one way back to the parked work, and it starts from a preview.
+ *
+ * Ignored files stay where they are. The .env files among them are the exception, as the
+ * code swapped in may need its own: see hotswapEnv.js.
  *
  * The state is written down before any file changes, with a phase: `active`, or `entering`
  * or `leaving` while files move. Finding one of the last two means it was cut off there.
@@ -125,8 +144,9 @@ async function assertSettled(folder, name) {
   }
 }
 
-async function assertNothingHidden(folder) {
-  const hidden = await listHiddenFiles(folder);
+/** `expected` are files that a hotswap hid itself. */
+async function assertNothingHidden(folder, expected) {
+  const hidden = (await listHiddenFiles(folder)).filter((file) => !expected.includes(file));
   if (hidden.length === 0) return;
   throw ApiError.gitFailure(
     `Git is told not to look at ${nameFiles(hidden)} here, so changes there could not be parked. ` +
@@ -151,6 +171,9 @@ async function captureWithin(folder, name, { allowLargeUntracked = false, kept }
   }
 }
 
+/** What capturing the main working tree during a hotswap leaves out, as it was there before. */
+const keptOf = (state) => [...(state?.ignored ?? []), ...envPathsOf(state)];
+
 /** The folders a path is in, outermost first: a/b/c is in a and a/b. */
 function parentsOf(filePath) {
   const parts = filePath.split('/');
@@ -159,13 +182,14 @@ function parentsOf(filePath) {
 
 /**
  * Fails if moving `folder` from one tree to another would overwrite a file ignored there,
- * such as a .env that the other branch tracks, as git does without a word. `ignored` is a
- * list as listIgnored gives. `here` and `there` name the two sides, as in "in agent-1".
+ * such as a database that the other branch tracks, as git does without a word. `ignored` is
+ * a list as listIgnored gives. `describe(files)` says what would be lost, and what to do.
+ * Files in `omitted` aren't moved.
  */
-async function assertIgnoredStay(folder, { ignored, from, to, here, there }) {
+async function assertIgnoredStay(folder, { ignored, from, to, omitted = [], describe }) {
   if (ignored.length === 0) return;
   const added = (await diffTrees(folder, from, to))
-    .filter(({ status }) => status === 'A')
+    .filter((change) => change.status === 'A' && !omitted.includes(change.path))
     .map((change) => change.path);
   if (added.length === 0) return;
 
@@ -198,13 +222,30 @@ async function assertIgnoredStay(folder, { ignored, from, to, here, there }) {
   }
   if (inTheWay.size === 0) return;
 
-  const files = [...inTheWay];
-  const verb = TextHelper.pluralize(files.length, 'is', 'are');
-  throw ApiError.gitFailure(
-    `${nameFiles(files)} ${verb} ignored ${here} but tracked ${there}, so this would overwrite ` +
-      `${itOrThem(files)}. Move ${itOrThem(files)} away first.`,
-  );
+  throw ApiError.hotswapBlocked(describe([...inTheWay]));
 }
+
+/** For ignored files in the main working tree that `name`'s would replace. */
+const describeIgnoredHere = (name) => (files) => {
+  const theOne = TextHelper.pluralize(files.length, 'the one', 'those');
+  const they = TextHelper.pluralize(files.length, 'it', 'they');
+  return (
+    `It would replace your ${nameFiles(files)} with ${theOne} in ${name}. Git ignores yours, so ` +
+    `${they} couldn't be brought back. Nothing was changed. To go ahead, move or rename yours ` +
+    `first, or delete ${theOne} in ${name}.`
+  );
+};
+
+/** For ignored files in the working tree `name` that those taken back there would replace. */
+const describeIgnoredThere = (name) => (files) => {
+  const theOne = TextHelper.pluralize(files.length, 'the one', 'those');
+  const they = TextHelper.pluralize(files.length, 'it', 'they');
+  return (
+    `It would replace ${nameFiles(files)} in ${name} with ${theOne} here. Git ignores ` +
+    `${itOrThem(files)} there, so ${they} couldn't be brought back. Nothing was changed. To go ` +
+    `ahead, move or rename ${itOrThem(files)} in ${name} first.`
+  );
+};
 
 /** Whether a local branch has the commit, so that leaving it behind loses nothing. */
 async function isOnBranch(repoPath, hash) {
@@ -226,6 +267,7 @@ async function isOnBranch(repoPath, hash) {
  */
 async function findEdits(repoPath, state, now) {
   const { placedTree, headHash } = state.source;
+  const envEdits = await findEnvEdits(repoPath, state, now.workTree);
   let files = await diffTrees(repoPath, placedTree, now.workTree);
   if (now.headHash !== headHash) {
     // What has been committed since is not waiting on an answer.
@@ -240,7 +282,7 @@ async function findEdits(repoPath, state, now) {
       commits = Number(await runGit(repoPath, ['rev-list', '--count', range]));
     }
   }
-  return { files: files.length, commits };
+  return { files: files.length + envEdits.length, commits };
 }
 
 const hasEdits = ({ files, commits }) => files + commits > 0;
@@ -263,14 +305,24 @@ async function findChangedManifests(repoPath, from, to) {
 /**
  * Makes the main working tree what `to` captured, from what it is now, `from`, on `branch`
  * or else detached. Resolves with what is there afterwards, once every file is checked.
+ *
+ * The .env files of `state` are left to `putEnv`, those in `hidden` to be hidden from git.
+ * They come last: until the index is in place, git could take one of its own for a change
+ * to the other's.
  */
-async function place(repoPath, { from, to, branch, kept }) {
-  await moveToSnapshot(repoPath, from.workTree, to);
+async function place(repoPath, { from, to, branch, state, hidden, putEnv }) {
+  const omitted = envPathsOf(state);
+  await moveToSnapshot(repoPath, from.workTree, to, { omitted, hidden });
   if (branch) await attachHead(repoPath, branch, from);
   else await detachHead(repoPath, to.headHash, from);
+  await putEnv();
 
-  const now = await captureSnapshot(repoPath, { kept, exact: false });
-  const unmoved = await findUnmoved(repoPath, from.workTree, to.workTree, now.workTree);
+  const now = await captureSnapshot(repoPath, { kept: keptOf(state), exact: false });
+  const trees = [from.workTree, to.workTree, now.workTree];
+  const unmoved = await findUnmoved(
+    repoPath,
+    ...(await Promise.all(trees.map((tree) => omitFiles(repoPath, tree, omitted)))),
+  );
   if (unmoved.length > 0) {
     throw ApiError.gitFailure(
       `${nameFiles(unmoved)} could not be replaced. Close whatever has ${itOrThem(unmoved)} open.`,
@@ -306,16 +358,24 @@ async function findWayBack(repoPath, parked) {
 /**
  * Puts the parked work back in place of `from`, and ends the hotswap. Until every file is
  * seen to be back, the state and the parked work stay, so this can always be tried again.
+ * `keepStrays` is as for restoreEnv.
  */
-async function leave(repoPath, commonDir, state, from) {
+async function leave(repoPath, commonDir, state, from, { keepStrays = false } = {}) {
   const { branch, to, detachedReason } = await findWayBack(repoPath, state.parked);
   // Anything changed since it was captured shows up here, while nothing has moved yet.
-  await checkMove(repoPath, from.workTree, to.workTree);
+  await checkMove(repoPath, from.workTree, to.workTree, { omitted: envPathsOf(state) });
   await writeHotswap(commonDir, { ...state, phase: 'leaving' });
-  await place(repoPath, { from, to, branch, kept: state.ignored });
+  await place(repoPath, {
+    from,
+    to,
+    branch,
+    state,
+    putEnv: () => restoreEnv(repoPath, commonDir, state.env ?? [], { keepStrays }),
+  });
 
   const changedDependencyFiles = await findChangedManifests(repoPath, from.workTree, to.workTree);
   await clearHotswap(commonDir);
+  await forgetEnv(commonDir, state.env ?? []);
   for (const ref of [PARKED_REF, SOURCE_REF]) await unpin(repoPath, ref);
   return {
     restoredBranch: branch,
@@ -339,9 +399,12 @@ async function findWorktree(repoPath, folder) {
  * under a ref rather than asked about.
  */
 async function recover(repoPath, commonDir, state) {
-  const now = await captureSnapshot(repoPath, { kept: state.ignored });
+  // Whose .env files are there is anyone's guess, so none of them are to end up in git.
+  const now = await captureSnapshot(repoPath, { kept: keptOf(state), unread: envPathsOf(state) });
   await pinSnapshots(repoPath, LEFTOVER_REF, [now]);
-  if (state.mode !== 'takeover') return leave(repoPath, commonDir, state, now);
+  if (state.mode !== 'takeover') {
+    return leave(repoPath, commonDir, state, now, { keepStrays: true });
+  }
 
   // The other working tree's files were never touched, so it only needs its branch back.
   const { source } = state;
@@ -352,26 +415,40 @@ async function recover(repoPath, commonDir, state) {
   }
   const returned = { ...state, mode: 'preview' };
   await writeHotswap(commonDir, returned);
-  return leave(repoPath, commonDir, returned, { ...now, branch: null });
+  return leave(repoPath, commonDir, returned, { ...now, branch: null }, { keepStrays: true });
 }
 
 /** Checks that files can be moved in the other working tree, and says what is wrong if not. */
-async function assertCanPlaceIn(folder, name, from, to) {
+async function assertCanPlaceIn(folder, name, from, to, omitted) {
   await assertIgnoredStay(folder, {
     ignored: await listIgnored(folder),
     from,
     to,
-    here: `in ${name}`,
-    there: 'here',
+    omitted,
+    describe: describeIgnoredThere(name),
   });
   try {
-    await checkMove(folder, from, to);
+    await checkMove(folder, from, to, { omitted });
   } catch (error) {
     throw ApiError.gitFailure(
       `Some of the same files have changed in ${name} since the swap. Commit or discard them there first, or discard the edits made here.`,
       error.details,
     );
   }
+}
+
+/**
+ * The .env files that moving files to the other working tree leaves alone there. One that
+ * was added to git here since isn't among them, as that is a change like any other.
+ */
+async function findEnvToLeave(repoPath, state, now) {
+  const paths = pathsToLeaveThere(state);
+  if (paths.length === 0) return paths;
+  const changes = await diffTrees(repoPath, state.source.placedTree, now.workTree);
+  const added = new Set(
+    changes.filter(({ status }) => status === 'A').map((change) => change.path),
+  );
+  return paths.filter((filePath) => !added.has(filePath));
 }
 
 /**
@@ -383,11 +460,15 @@ async function carryFromPreview(repoPath, state, now) {
   const worktree = await findWorktree(repoPath, worktreePath);
   if (!worktree) {
     throw ApiError.gitFailure(
-      `${worktreePath} is gone, so the edits can't be carried there. Commit them to a new branch, or discard them.`,
+      `${worktreePath} is gone, so the edits can't be carried there. Commit them to a new branch or copy them elsewhere, or discard them.`,
     );
   }
-  await assertCanPlaceIn(worktree.path, worktreeName, placedTree, now.workTree);
-  await moveFiles(worktree.path, placedTree, now.workTree);
+  const omitted = await findEnvToLeave(repoPath, state, now);
+  const envEdits = await findEnvEdits(repoPath, state, now.workTree);
+  await assertCanCarryEnv(repoPath, worktree.path, worktreeName, envEdits);
+  await assertCanPlaceIn(worktree.path, worktreeName, placedTree, now.workTree, omitted);
+  await carryEnv(repoPath, worktree.path, envEdits);
+  await moveFiles(worktree.path, placedTree, now.workTree, { omitted });
 }
 
 /**
@@ -404,7 +485,8 @@ async function giveBranchBack(repoPath, commonDir, state, now, { discard = false
   // One that has checked something else out since has moved on, and is left to it.
   const canReturn = Boolean(worktree && !worktree.branch && branchHead);
 
-  if (!discard && now.hasChanges && !(canReturn && isOnIt)) {
+  const envEdits = discard ? [] : await findEnvEdits(repoPath, state, now.workTree);
+  if (!discard && (now.hasChanges || envEdits.length > 0) && !(canReturn && isOnIt)) {
     const reason = isOnIt
       ? `${worktreeName} is ${worktree ? 'on another branch now' : 'gone'}`
       : `${branch} is no longer checked out here`;
@@ -415,6 +497,7 @@ async function giveBranchBack(repoPath, commonDir, state, now, { discard = false
 
   let from = null;
   let to = null;
+  const omitted = await findEnvToLeave(repoPath, state, now);
   if (canReturn) {
     const there = await captureSnapshot(worktree.path);
     if (there.headHash !== source.headHash && !(await isOnBranch(repoPath, there.headHash))) {
@@ -427,13 +510,15 @@ async function giveBranchBack(repoPath, commonDir, state, now, { discard = false
     else if (branchHead !== source.headHash) to = await snapshotOfCommit(repoPath, branchHead);
     // With nothing uncommitted there, any file may change. Otherwise only those it had.
     from = there.hasChanges ? source.workTree : there.workTree;
-    if (to) await assertCanPlaceIn(worktree.path, worktreeName, from, to.workTree);
+    await assertCanCarryEnv(repoPath, worktree.path, worktreeName, envEdits);
+    if (to) await assertCanPlaceIn(worktree.path, worktreeName, from, to.workTree, omitted);
   }
 
   if (isOnIt) await detachHead(repoPath, now.headHash, now);
   if (canReturn) {
     try {
-      if (to) await moveToSnapshot(worktree.path, from, to);
+      await carryEnv(repoPath, worktree.path, envEdits);
+      if (to) await moveToSnapshot(worktree.path, from, to, { omitted });
     } catch (error) {
       if (isOnIt) await attachHead(repoPath, branch, { headHash: now.headHash });
       throw error;
@@ -444,6 +529,7 @@ async function giveBranchBack(repoPath, commonDir, state, now, { discard = false
   const returned = {
     ...state,
     mode: 'preview',
+    env: await markCarried(repoPath, state, envEdits),
     source: {
       ...source,
       headHash: now.headHash,
@@ -459,9 +545,12 @@ async function giveBranchBack(repoPath, commonDir, state, now, { discard = false
 
 /**
  * Copies `incoming` into the main working tree, which is now as `from`. If that fails,
- * the parked work is put back, so the hotswap either happens in full or not at all.
+ * the parked work is put back, so the hotswap either happens in full or not at all. `env`
+ * is from planEnv, and `lasting` has the .env files of any hotswap that this follows.
  */
-async function enter(repoPath, commonDir, state, { from, incoming }) {
+async function enter(repoPath, commonDir, lasting, { from, incoming, env }) {
+  const entries = await saveEnv(repoPath, commonDir, env.entries);
+  const state = { ...lasting, env: entries };
   const { source } = state;
   const isTakeover = state.mode === 'takeover';
   await pinSnapshots(repoPath, SOURCE_REF, [incoming]);
@@ -472,15 +561,19 @@ async function enter(repoPath, commonDir, state, { from, incoming }) {
       from,
       to: incoming,
       branch: isTakeover ? source.branch : null,
-      kept: state.ignored,
+      state,
+      hidden: hiddenPathsOf(state),
+      putEnv: () => placeEnv(repoPath, commonDir, { entries, contents: env.contents }),
     });
     // Programs running here may have added files of their own already, which aren't edits.
     await pinSnapshots(repoPath, SOURCE_REF, [incoming, now]);
     await writeHotswap(commonDir, {
       ...state,
       phase: 'active',
+      env: settleEnv(entries),
       source: { ...source, placedTree: now.workTree },
     });
+    await forgetEnv(commonDir, lasting.env ?? [], entries);
   } catch (error) {
     const parked = nameParked(state.parked);
     try {
@@ -492,6 +585,7 @@ async function enter(repoPath, commonDir, state, { from, incoming }) {
         [error.message, recoveryError.details].filter(Boolean).join('\n'),
       );
     }
+    await forgetEnv(commonDir, lasting.env ?? []);
     throw ApiError.gitFailure(
       `Could not swap in ${source.worktreeName}, so ${parked} was put back as it was. ${error.message}`,
       error.details,
@@ -534,11 +628,47 @@ async function describeEntered(repoPath, from, to) {
   };
 }
 
+/**
+ * Works out what becomes of the .env files, as planEnv does, and checks that no other
+ * ignored file is in the way. Those that differ stop this with HOTSWAP_ENV, so that the
+ * client can ask, unless `choice` says whose to use.
+ */
+async function settleIgnored(
+  repoPath,
+  commonDir,
+  { state, current, incoming, ignored, worktree, isSame, choice },
+) {
+  const env = await planEnv(repoPath, commonDir, {
+    state,
+    current,
+    ignored,
+    folder: worktree.path,
+    incoming,
+    isSame,
+    choice,
+  });
+  // First, as there is no use in answering when this stops it either way.
+  await assertIgnoredStay(repoPath, {
+    ignored: [...new Set([...ignored, ...(state?.ignored ?? [])])],
+    from: current.workTree,
+    to: incoming.workTree,
+    omitted: env.entries.map((entry) => entry.path),
+    describe: describeIgnoredHere(worktree.name),
+  });
+  if (env.undecided.length > 0) {
+    throw ApiError.hotswapEnv(
+      `${nameFiles(env.undecided.map((file) => file.path))} in ${worktree.name} differs from what is here. Choose which to use.`,
+      { files: env.undecided },
+    );
+  }
+  return env;
+}
+
 async function refresh(
   repoPath,
   commonDir,
   state,
-  { force = false, allowLargeUntracked = false } = {},
+  { force = false, allowLargeUntracked = false, envChoice } = {},
 ) {
   const { worktreePath, worktreeName } = state.source;
   const worktree = await findWorktree(repoPath, worktreePath);
@@ -549,7 +679,7 @@ async function refresh(
   ]);
 
   const [current, incoming, ignored] = await Promise.all([
-    captureSnapshot(repoPath, { kept: state.ignored }),
+    captureSnapshot(repoPath, { kept: keptOf(state) }),
     captureWithin(worktree.path, worktreeName, { allowLargeUntracked }),
     listIgnored(repoPath),
   ]);
@@ -561,18 +691,20 @@ async function refresh(
     );
   }
 
-  await assertIgnoredStay(repoPath, {
-    ignored: [...new Set([...ignored, ...state.ignored])],
-    from: current.workTree,
-    to: incoming.workTree,
-    here: 'here',
-    there: `in ${worktreeName}`,
+  const env = await settleIgnored(repoPath, commonDir, {
+    state,
+    current,
+    incoming,
+    ignored,
+    worktree,
+    isSame: true,
+    choice: envChoice,
   });
   await enter(
     repoPath,
     commonDir,
     { ...state, source: describeSource(worktree, incoming) },
-    { from: current, incoming },
+    { from: current, incoming, env },
   );
   return describeEntered(repoPath, current.workTree, incoming.workTree);
 }
@@ -603,11 +735,14 @@ async function park(repoPath, current, ignored) {
  * swapped in, that one is returned first, and the parked work stays parked. A working tree
  * without a branch has none to take over, so it is previewed.
  *
+ * `envChoice` is whose .env files to use where the two differ, `mine` for those already here
+ * or `theirs`. Without it, any that do stop this with HOTSWAP_ENV.
+ *
  * Resolves with `{ hotswap, changedDependencyFiles }`.
  */
 export async function swapInWorktree(
   repoPath,
-  { folder, mode = 'preview', allowLargeUntracked = false },
+  { folder, mode = 'preview', allowLargeUntracked = false, envChoice },
 ) {
   const commonDir = await locateHost(repoPath);
   return exclusively(commonDir, async () => {
@@ -629,7 +764,7 @@ export async function swapInWorktree(
       state && FileSystemHelper.isSame(worktree.path, state.source.worktreePath),
     );
     if (isSame && mode === 'preview' && state.mode === 'preview') {
-      return refresh(repoPath, commonDir, state, { allowLargeUntracked });
+      return refresh(repoPath, commonDir, state, { allowLargeUntracked, envChoice });
     }
     if (isSame && mode === 'takeover' && state.mode === 'takeover') {
       return { hotswap: await getHotswapStatus(repoPath), changedDependencyFiles: [] };
@@ -638,10 +773,10 @@ export async function swapInWorktree(
     await Promise.all([
       assertSettled(repoPath, 'this repository'),
       assertSettled(worktree.path, name),
-      assertNothingHidden(repoPath),
+      assertNothingHidden(repoPath, hiddenPathsOf(state)),
     ]);
     const [current, incoming, ignored] = await Promise.all([
-      captureWithin(repoPath, 'This repository', { allowLargeUntracked, kept: state?.ignored }),
+      captureWithin(repoPath, 'This repository', { allowLargeUntracked, kept: keptOf(state) }),
       captureWithin(worktree.path, name, { allowLargeUntracked }),
       listIgnored(repoPath),
     ]);
@@ -660,12 +795,14 @@ export async function swapInWorktree(
       }
     }
 
-    await assertIgnoredStay(repoPath, {
-      ignored: [...new Set([...ignored, ...(state?.ignored ?? [])])],
-      from: current.workTree,
-      to: incoming.workTree,
-      here: 'here',
-      there: `in ${name}`,
+    const env = await settleIgnored(repoPath, commonDir, {
+      state,
+      current,
+      incoming,
+      ignored,
+      worktree,
+      isSame,
+      choice: envChoice,
     });
 
     let from = current;
@@ -682,7 +819,7 @@ export async function swapInWorktree(
         mode: worktree.branch ? mode : 'preview',
         source: describeSource(worktree, incoming),
       },
-      { from, incoming },
+      { from, incoming, env },
     );
     return describeEntered(repoPath, from.workTree, incoming.workTree);
   });
@@ -690,9 +827,13 @@ export async function swapInWorktree(
 
 /**
  * Copies a previewed working tree again, as it is now. Edits made to the preview stop it
- * with HOTSWAP_EDITS, unless `force`, which drops them.
+ * with HOTSWAP_EDITS, unless `force`, which drops them. `envChoice` is as for
+ * swapInWorktree, but only for .env files that were not chosen between before.
  */
-export async function refreshHotswapPreview(repoPath, { force = false, allowLargeUntracked } = {}) {
+export async function refreshHotswapPreview(
+  repoPath,
+  { force = false, allowLargeUntracked, envChoice } = {},
+) {
   const commonDir = await locateHost(repoPath);
   return exclusively(commonDir, async () => {
     const state = await readHotswap(commonDir);
@@ -702,7 +843,7 @@ export async function refreshHotswapPreview(repoPath, { force = false, allowLarg
         `${state.source.branch} is checked out here, so there is nothing to refresh.`,
       );
     }
-    return refresh(repoPath, commonDir, state, { force, allowLargeUntracked });
+    return refresh(repoPath, commonDir, state, { force, allowLargeUntracked, envChoice });
   });
 }
 
@@ -723,7 +864,7 @@ export async function swapOutWorktree(repoPath, { onChanges } = {}) {
     if (state.phase !== 'active') return recover(repoPath, commonDir, state);
 
     await assertSettled(repoPath, 'this repository');
-    const now = await captureSnapshot(repoPath, { kept: state.ignored });
+    const now = await captureSnapshot(repoPath, { kept: keptOf(state) });
     const edits = await findEdits(repoPath, state, now);
     if (!onChanges && hasEdits(edits)) {
       const verb = TextHelper.pluralize(edits.files || edits.commits, 'is', 'are');

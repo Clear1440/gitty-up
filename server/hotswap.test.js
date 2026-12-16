@@ -313,14 +313,17 @@ describe('parking the main working tree', () => {
   });
 
   it('refuses to overwrite an ignored file that the other branch tracks', async () => {
-    await write(agentA, '.env', 'SECRET=theirs\n');
-    git(agentA, 'add', '--force', '.env');
-    commitAll(agentA, 'Track .env');
+    await write(main, '.gitignore', '.env\nnode_modules/\nlocal.db\n');
+    commitAll(main, 'Ignore the database');
+    await write(main, 'local.db', 'my data\n');
+    await write(agentA, 'local.db', 'theirs\n');
+    commitAll(agentA, 'Track the database');
     const before = await describeTree(main);
 
     const { status, body } = await swapIn(agentA);
     expect(status).toBe(409);
-    expect(body.error.message).toContain('.env is ignored here but tracked in agent-a');
+    expect(body.error.code).toBe('HOTSWAP_BLOCKED');
+    expect(body.error.message).toContain('would replace your local.db with the one in agent-a');
     expect(await describeTree(main)).toEqual(before);
     expect((await getHotswap()).active).toBe(false);
   });
@@ -454,6 +457,20 @@ describe('edits made while previewing', () => {
     expect(await getHotswap()).toMatchObject({ active: true, interrupted: false });
   });
 
+  it('carries nothing over a file that is ignored in the worktree', async () => {
+    await write(agentA, '.env', 'SECRET=theirs\n');
+    await write(main, '.env', 'SECRET=mine\n');
+    git(main, 'add', '--force', '.env');
+    const { status, body } = await swapOut({ onChanges: 'carry' });
+    expect(status).toBe(409);
+    expect(body.error.code).toBe('HOTSWAP_BLOCKED');
+    expect(body.error.message).toContain('would replace .env in agent-a with the one here');
+    expect(await read(agentA, '.env')).toBe('SECRET=theirs\n');
+    expect(await read(agentA, 'added.txt')).toBeNull();
+    expect(await read(main, '.env')).toBe('SECRET=mine\n');
+    expect(await getHotswap()).toMatchObject({ active: true, interrupted: false });
+  });
+
   it('counts commits made on no branch, and can carry what they hold', async () => {
     commitAll(main, 'Made in a preview');
     const { body } = await swapOut();
@@ -566,6 +583,298 @@ describe('taking a branch over', () => {
     expect((await swapOut({ onChanges: 'discard' })).status).toBe(200);
     expect(branchOf(main)).toBe('main');
     expect(git(main, 'branch', '--list', 'agent-a')).toContain('agent-a');
+  });
+});
+
+describe('when the worktree is deleted during a preview', () => {
+  it('restores everything, with its folder, branch and entry gone', async () => {
+    await makeMess(main);
+    const before = await describeTree(main);
+    await write(agentA, '.env', 'SECRET=theirs\n');
+    await swapIn(agentA, { envChoice: 'theirs' });
+    expect(await read(main, '.env')).toBe('SECRET=theirs\n');
+
+    git(main, 'worktree', 'remove', '--force', agentA);
+    git(main, 'branch', '-D', 'agent-a');
+    git(main, 'reflog', 'expire', '--expire=now', '--all');
+    git(main, 'gc', '--prune=now', '--quiet');
+    expect(await getHotswap()).toMatchObject({ active: true, isHost: true, interrupted: false });
+    const { status, body } = await refresh();
+    expect(status).toBe(409);
+    expect(body.error.message).toContain('Swap back instead');
+
+    expect((await swapOut()).status).toBe(200);
+    // The stash was only ever in the reflog that was just expired.
+    expect(await describeTree(main)).toEqual({ ...before, stashes: expect.any(String) });
+  });
+
+  it('can still go on to another worktree, or discard edits that have nowhere to go', async () => {
+    const before = await describeTree(main);
+    await swapIn(agentA);
+    await fs.rm(agentA, { recursive: true, force: true, maxRetries: 5 });
+    expect((await swapIn(agentB)).status).toBe(200);
+    await fs.rm(agentB, { recursive: true, force: true, maxRetries: 5 });
+    await write(main, 'feature-b.txt', 'edited\n');
+    expect((await swapOut({ onChanges: 'carry' })).status).toBe(409);
+    expect(await read(main, 'feature-b.txt')).toBe('edited\n');
+    expect((await swapOut({ onChanges: 'discard' })).status).toBe(200);
+    expect(await describeTree(main)).toEqual(before);
+  });
+});
+
+describe('.env files', () => {
+  const MINE = 'SECRET=1\n';
+  const THEIRS = 'SECRET=theirs\n';
+
+  /** Has agent-a's branch track a .env of its own. */
+  async function trackTheirs() {
+    await write(agentA, '.env', THEIRS);
+    git(agentA, 'add', '--force', '.env');
+    return commitAll(agentA, 'Track .env');
+  }
+
+  /** Whether git holds a file with this content, in a commit or not. */
+  function isInGit(content) {
+    const hash = execFileSync('git', ['hash-object', '--stdin'], { cwd: main, input: content });
+    try {
+      git(main, 'cat-file', '-e', hash.toString().trim());
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const savedCopies = () => fs.readdir(path.join(main, '.git', 'gitty-up', 'env')).catch(() => []);
+
+  it.each([
+    ['ignored', () => write(agentA, '.env', THEIRS)],
+    ['tracked', trackTheirs],
+  ])('asks when the worktree’s differs, if %s there', async (_kind, setUp) => {
+    await setUp();
+    const before = await describeTree(main);
+    const { status, body } = await swapIn(agentA);
+    expect(status).toBe(409);
+    expect(body.error.code).toBe('HOTSWAP_ENV');
+    expect(body.error.details).toEqual({ files: [{ path: '.env', isMissing: false }] });
+    expect(await describeTree(main)).toEqual(before);
+    expect((await getHotswap()).active).toBe(false);
+    expect((await swapIn(agentA, { envChoice: 'both' })).status).toBe(400);
+  });
+
+  it.each([
+    ['ignored', 'mine', MINE],
+    ['ignored', 'theirs', THEIRS],
+    ['tracked', 'mine', MINE],
+    ['tracked', 'theirs', THEIRS],
+  ])('if %s there, uses %s and brings back its own', async (kind, envChoice, expected) => {
+    if (kind === 'tracked') await trackTheirs();
+    else await write(agentA, '.env', THEIRS);
+    await makeMess(main);
+    const before = await describeTree(main);
+    const agentBefore = await describeTree(agentA);
+
+    for (const mode of ['preview', 'takeover']) {
+      const { status, body } = await swapIn(agentA, { mode, envChoice });
+      expect(status).toBe(200);
+      expect(body.hotswap.source.envFiles).toEqual(envChoice === 'theirs' ? ['.env'] : []);
+      expect(await read(main, '.env')).toBe(expected);
+      expect(statusOf(main)).toBe('');
+      expect((await swapOut()).status).toBe(200);
+      expect(await describeTree(main)).toEqual(before);
+      expect(await describeTree(agentA)).toEqual(agentBefore);
+    }
+    expect(isInGit(MINE)).toBe(false);
+    expect(await savedCopies()).toEqual([]);
+  });
+
+  it('says nothing when both are the same, whatever their line endings', async () => {
+    await write(agentA, '.env', 'SECRET=1\r\n');
+    git(agentA, 'add', '--force', '.env');
+    commitAll(agentA, 'Track .env');
+    const before = await describeTree(main);
+    const { status, body } = await swapIn(agentA);
+    expect(status).toBe(200);
+    expect(body.hotswap.source.envFiles).toEqual([]);
+    expect(statusOf(main)).toBe('');
+    expect((await swapOut()).status).toBe(200);
+    expect(await describeTree(main)).toEqual(before);
+  });
+
+  it('keeps its own out of commits, stashes and resets on a branch that tracks one', async () => {
+    const head = await trackTheirs();
+    await swapIn(agentA, { mode: 'takeover', envChoice: 'mine' });
+    await write(main, 'feature-a.txt', 'better\n');
+    commitAll(main, 'Better');
+    expect(git(main, 'diff', '--name-only', head, 'HEAD')).toBe('feature-a.txt');
+    await write(main, 'feature-a.txt', 'stashed\n');
+    git(main, 'stash', 'push', '--include-untracked');
+    git(main, 'reset', '--hard');
+    expect(await read(main, '.env')).toBe(MINE);
+
+    expect((await swapOut()).status).toBe(200);
+    expect(await read(main, '.env')).toBe(MINE);
+    expect(await read(agentA, '.env')).toBe(THEIRS);
+    expect(await read(agentA, 'feature-a.txt')).toBe('better\n');
+    expect(statusOf(agentA)).toBe('');
+    expect(isInGit(MINE)).toBe(false);
+  });
+
+  it('leaves uncommitted changes to a tracked one alone in the worktree', async () => {
+    await trackTheirs();
+    await write(agentA, '.env', 'SECRET=uncommitted\n');
+    await swapIn(agentA, { mode: 'takeover', envChoice: 'mine' });
+    await write(main, 'feature-a.txt', 'better\n');
+    commitAll(main, 'Better');
+    expect((await swapOut({ onChanges: 'carry' })).status).toBe(200);
+    expect(await read(agentA, '.env')).toBe('SECRET=uncommitted\n');
+    expect(await read(agentA, 'feature-a.txt')).toBe('better\n');
+    expect(statusOf(agentA)).toContain('.env');
+    expect(await read(main, '.env')).toBe(MINE);
+  });
+
+  it('keeps edits made to its own during the swap', async () => {
+    await write(agentA, '.env', THEIRS);
+    await swapIn(agentA, { envChoice: 'mine' });
+    await write(main, '.env', 'SECRET=2\n');
+    expect((await refresh()).status).toBe(200);
+    expect((await swapOut()).status).toBe(200);
+    expect(await read(main, '.env')).toBe('SECRET=2\n');
+    expect(await read(agentA, '.env')).toBe(THEIRS);
+  });
+
+  it('does not ask again when refreshing, and follows the worktree’s', async () => {
+    await write(agentA, '.env', THEIRS);
+    await swapIn(agentA, { envChoice: 'theirs' });
+    await write(agentA, '.env', 'SECRET=newer\n');
+    expect((await refresh()).status).toBe(200);
+    expect(await read(main, '.env')).toBe('SECRET=newer\n');
+    expect(await savedCopies()).toHaveLength(1);
+
+    // With theirs gone, there is only its own to use.
+    await fs.rm(path.join(agentA, '.env'));
+    expect((await refresh()).status).toBe(200);
+    expect(await read(main, '.env')).toBe(MINE);
+    await swapOut();
+    expect(await read(main, '.env')).toBe(MINE);
+  });
+
+  it('asks while refreshing about one that has only come to differ since', async () => {
+    await swapIn(agentA);
+    await write(agentA, '.env', THEIRS);
+    expect((await refresh()).body.error.code).toBe('HOTSWAP_ENV');
+    expect((await refresh({ envChoice: 'theirs' })).status).toBe(200);
+    expect(await read(main, '.env')).toBe(THEIRS);
+    await swapOut();
+    expect(await read(main, '.env')).toBe(MINE);
+  });
+
+  it('brings one that is missing here, and takes it away again', async () => {
+    await write(agentA, 'apps/api/.env.local', 'PORT=1\n');
+    git(main, 'config', 'core.excludesFile', path.join(root, 'ignore'));
+    await write(root, 'ignore', '.env.local\n');
+    const { body } = await swapIn(agentA);
+    expect(body.error.details.files).toEqual([{ path: 'apps/api/.env.local', isMissing: true }]);
+    expect((await swapIn(agentA, { envChoice: 'theirs' })).status).toBe(200);
+    expect(await read(main, 'apps/api/.env.local')).toBe('PORT=1\n');
+    expect((await swapOut()).status).toBe(200);
+    expect(await fs.readdir(main)).not.toContain('apps');
+    expect(await read(main, '.env')).toBe(MINE);
+  });
+
+  it.each(['preview', 'takeover'])('asks about edits to the worktree’s, after a %s', async (mode) => {
+    await write(agentA, '.env', THEIRS);
+    await swapIn(agentA, { mode, envChoice: 'theirs' });
+    await write(main, '.env', 'SECRET=edited\n');
+    const { body } = await swapOut();
+    expect(body.error).toMatchObject({ code: 'HOTSWAP_EDITS', details: { files: 1, commits: 0 } });
+    expect((await swapOut({ onChanges: 'carry' })).status).toBe(200);
+    expect(await read(agentA, '.env')).toBe('SECRET=edited\n');
+    expect(await read(main, '.env')).toBe(MINE);
+  });
+
+  it('carries nothing over one that changed in the worktree too', async () => {
+    await write(agentA, '.env', THEIRS);
+    await swapIn(agentA, { envChoice: 'theirs' });
+    await write(main, '.env', 'SECRET=edited\n');
+    await write(main, 'feature-a.txt', 'edited\n');
+    await write(agentA, '.env', 'SECRET=newer\n');
+    expect((await swapOut({ onChanges: 'carry' })).body.error.message).toContain('.env has changed');
+    expect(await read(agentA, '.env')).toBe('SECRET=newer\n');
+    expect(await read(agentA, 'feature-a.txt')).toBe('a\n');
+    expect((await swapOut({ onChanges: 'discard' })).status).toBe(200);
+    expect(await read(main, '.env')).toBe(MINE);
+  });
+
+  it.each([
+    ['theirs', 'theirs'],
+    ['theirs', 'mine'],
+    ['mine', 'theirs'],
+  ])('keeps its own safe from one worktree to the next, %s and then %s', async (first, second) => {
+    await trackTheirs();
+    await write(agentB, '.env', 'SECRET=b\n');
+    const before = await describeTree(main);
+    await swapIn(agentA, { mode: 'takeover', envChoice: first });
+    expect((await swapIn(agentB)).body.error.code).toBe('HOTSWAP_ENV');
+    expect(branchOf(main)).toBe('agent-a');
+    expect((await swapIn(agentB, { envChoice: second })).status).toBe(200);
+    expect(await read(main, '.env')).toBe(second === 'mine' ? MINE : 'SECRET=b\n');
+    expect(await read(agentA, '.env')).toBe(THEIRS);
+    expect(await savedCopies()).toHaveLength(1);
+    expect((await swapIn(agentA, { envChoice: first })).status).toBe(200);
+    expect((await swapOut()).status).toBe(200);
+    expect(await describeTree(main)).toEqual(before);
+    expect(isInGit(MINE)).toBe(false);
+    expect(await savedCopies()).toEqual([]);
+  });
+
+  it('does not take one that git brought along for its own', async () => {
+    await fs.rm(path.join(main, '.env'));
+    await trackTheirs();
+    await write(agentB, '.env', 'SECRET=b\n');
+    const before = await describeTree(main);
+    expect((await swapIn(agentA)).status).toBe(200);
+    expect(await read(main, '.env')).toBe(THEIRS);
+    expect((await swapIn(agentB, { envChoice: 'mine' })).status).toBe(200);
+    expect(await read(main, '.env')).toBeNull();
+    await swapOut();
+    expect(await describeTree(main)).toEqual(before);
+  });
+
+  it.each([
+    ['before', MINE],
+    ['after', THEIRS],
+    ['halfway through', 'SECR'],
+  ])('brings its own back when cut off %s writing the worktree’s', async (_when, there) => {
+    await trackTheirs();
+    const before = await describeTree(main);
+    await swapIn(agentA, { envChoice: 'theirs' });
+    await write(main, '.env', there);
+    const file = path.join(main, '.git', 'gitty-up', 'hotswap.json');
+    const state = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify({ ...state, phase: 'entering' }));
+
+    expect((await swapOut()).status).toBe(200);
+    expect(await describeTree(main)).toEqual(before);
+    expect(isInGit(MINE)).toBe(false);
+    // Nobody was asked about what isn't known, so it is kept.
+    expect(await savedCopies()).toHaveLength(there === 'SECR' ? 1 : 0);
+  });
+
+  it('keeps its own when the branch parked has come to track one', async () => {
+    await trackTheirs();
+    await swapIn(agentB);
+    git(main, 'update-ref', 'refs/heads/main', 'agent-a');
+    expect((await swapOut()).status).toBe(200);
+    expect(branchOf(main)).toBe('main');
+    expect(await read(main, '.env')).toBe(MINE);
+  });
+
+  it('leaves a folder of that name to the usual rules', async () => {
+    await fs.rm(path.join(main, '.env'));
+    await write(main, '.env/bin/python', 'mine\n');
+    await write(agentA, '.env', THEIRS);
+    expect((await swapIn(agentA)).status).toBe(200);
+    expect((await swapOut()).status).toBe(200);
+    expect(await read(main, '.env/bin/python')).toBe('mine\n');
   });
 });
 
