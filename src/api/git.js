@@ -150,9 +150,17 @@ export const gitApi = {
   undoCommit: (id, { hash, allowPushed }) =>
     http.post(route(id, '/undo-commit'), { hash, allowPushed }),
   stash: (id, { message, paths } = {}) => http.post(route(id, '/stash'), { message, paths }),
-  stashApply: (id, { ref }) => http.post(route(id, '/stash/apply'), { ref }),
-  stashPop: (id, { ref } = {}) => http.post(route(id, '/stash/pop'), { ref }),
-  stashDrop: (id, { ref }) => http.post(route(id, '/stash/drop'), { ref }),
+  // In a mono repo, `repositoryIds` acts on only part of a stash across repositories, and
+  // `allowBranchMismatch` restores one into repositories that are on another branch.
+  stashApply: (id, { ref, repositoryIds, allowBranchMismatch }) =>
+    http.post(route(id, '/stash/apply'), { ref, repositoryIds, allowBranchMismatch }),
+  stashPop: (id, { ref, repositoryIds, allowBranchMismatch } = {}) =>
+    http.post(route(id, '/stash/pop'), { ref, repositoryIds, allowBranchMismatch }),
+  stashDrop: (id, { ref, repositoryIds }) =>
+    http.post(route(id, '/stash/drop'), { ref, repositoryIds }),
+  /** Only for a mono repo: ties stashes from its repositories together, or apart again. */
+  groupStashes: (id, { refs, message }) => http.post(route(id, '/stashes/group'), { refs, message }),
+  ungroupStash: (id, { ref }) => http.post(route(id, '/stashes/ungroup'), { ref }),
   applyPatch: (id, { patch, mode }) => http.post(route(id, '/patch/apply'), { patch, mode }),
 
   // Tags. `hash` is the commit to tag, and a `message` makes the tag annotated.

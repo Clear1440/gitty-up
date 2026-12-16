@@ -80,10 +80,10 @@ async function findScript(request) {
   return script;
 }
 
-/** The mono service, for routes that only a mono repo has. */
-function requireMono(request) {
+/** The mono service, for routes that only a mono repo has. `what` says what they do. */
+function requireMono(request, what = 'switch across repositories') {
   if (!request.repository.isMono) {
-    throw ApiError.badRequest('Only a group opened as a mono repo can switch across repositories.');
+    throw ApiError.badRequest(`Only a group opened as a mono repo can ${what}.`);
   }
   return mono;
 }
@@ -632,13 +632,44 @@ function createGitRouter(settings) {
     }),
   );
 
-  // Stashes
+  // Stashes. Only a mono repo reads `repositoryIds`, to act on part of a stash across
+  // repositories, and `allowBranchMismatch`, to restore one onto another branch.
   action(router, '/stash', (service, target, { message, paths }) =>
     service.stashSave(target, { message, paths: ValidationHelper.optionalPaths(paths) }),
   );
-  action(router, '/stash/apply', (service, target, { ref }) => service.stashApply(target, { ref }));
-  action(router, '/stash/pop', (service, target, { ref }) => service.stashPop(target, { ref }));
-  action(router, '/stash/drop', (service, target, { ref }) => service.stashDrop(target, { ref }));
+  const restoreOptions = ({ ref, repositoryIds, allowBranchMismatch }) => ({
+    ref,
+    repositoryIds: ValidationHelper.optionalIds(repositoryIds, 'repositoryIds'),
+    allowBranchMismatch: allowBranchMismatch === true,
+  });
+  action(router, '/stash/apply', (service, target, body) =>
+    service.stashApply(target, restoreOptions(body)),
+  );
+  action(router, '/stash/pop', (service, target, body) =>
+    service.stashPop(target, restoreOptions(body)),
+  );
+  action(router, '/stash/drop', (service, target, { ref, repositoryIds }) =>
+    service.stashDrop(target, {
+      ref,
+      repositoryIds: ValidationHelper.optionalIds(repositoryIds, 'repositoryIds'),
+    }),
+  );
+
+  router.post('/stashes/group', async (request, response) => {
+    const { refs, message } = request.body ?? {};
+    response.json(
+      await requireMono(request, 'group stashes').groupStashes(request.target, {
+        refs: ValidationHelper.optionalIds(refs, 'refs') ?? [],
+        message: ValidationHelper.optionalString(message || undefined, 'message'),
+      }),
+    );
+  });
+
+  router.post('/stashes/ungroup', async (request, response) => {
+    const ref = ValidationHelper.requireString(request.body?.ref, 'ref');
+    await requireMono(request, 'group stashes').ungroupStash(request.target, { ref });
+    response.status(204).end();
+  });
 
   // Worktrees
   action(router, '/worktrees/remove', (service, target, { path: folder, force }) =>

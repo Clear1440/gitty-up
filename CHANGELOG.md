@@ -6,6 +6,13 @@ version's section.
 
 ## Unreleased
 
+### Added
+
+- **Stash across a mono repo.** Stashing sets aside the changes in every repository that has some, as
+  one stash you can look through, apply, pop or delete together, or one repository at a time. A pop
+  that conflicts anywhere keeps the whole stash, and restoring onto another branch asks first.
+  Stashes made in each repository's own tab are listed too, and can be grouped.
+
 ## 0.4.4 - 2026-12-15
 
 ### Added

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { HashHelper } from '../utils/HashHelper.js';
@@ -23,6 +23,9 @@ function createEntry(repositoryPath) {
 }
 
 const createGroup = (name) => ({ id: randomUUID().slice(0, ID_LENGTH), name });
+
+/** Only hex, unlike a shortened UUID, as these ids go in URLs after a "group-" of their own. */
+const createStashGroupId = () => randomBytes(ID_LENGTH / 2).toString('hex');
 
 const findGroupByName = (groups, name) =>
   groups.find((group) => group.name.toLowerCase() === name.toLowerCase());
@@ -60,10 +63,16 @@ const keepChoices = (from, to) => withGroups(to, groupIdsOf(from));
  * A repository can belong to any number of groups, through its optional `groupIds`.
  * Groups are kept in the order they are shown, and can carry a `color` label. A group
  * opened as a mono repo also remembers the branch it is on, as `monoBranch`.
+ *
+ * A stash group ties together the git stashes that one stash across a mono repo made, as
+ * `{ id, groupId, message, branch, createdAt, entries }`, each entry a repository's id and
+ * its stash's commit hash. They are kept here so that git's own stash list stays clean.
  */
 export class RepositoryStore {
   #filePath;
   #data = null;
+  /** The write under way, which the next one waits for. */
+  #lastSave = Promise.resolve();
 
   constructor(dataDir) {
     this.#filePath = RepositoryStore.fileIn(dataDir);
@@ -152,8 +161,16 @@ export class RepositoryStore {
   }
 
   async remove(id) {
-    const repositories = await this.list();
-    await this.#save({ repositories: repositories.filter((repository) => repository.id !== id) });
+    await this.list();
+    await this.#save(({ repositories, stashGroups }) => ({
+      repositories: repositories.filter((repository) => repository.id !== id),
+      stashGroups: stashGroups
+        .map((stashGroup) => ({
+          ...stashGroup,
+          entries: stashGroup.entries.filter(({ repositoryId: entryId }) => entryId !== id),
+        }))
+        .filter(({ entries }) => entries.length > 0),
+    }));
   }
 
   async listGroups() {
@@ -219,15 +236,64 @@ export class RepositoryStore {
 
   /** Removes a group. Its repositories stay linked and just leave that group. */
   async removeGroup(id) {
-    const [repositories, groups] = await Promise.all([this.list(), this.listGroups()]);
-    await this.#save({
+    await this.list();
+    await this.#save(({ repositories, groups, stashGroups }) => ({
       repositories: repositories.map((repository) => {
         const groupIds = groupIdsOf(repository);
         if (!groupIds.includes(id)) return repository;
         return withGroups(repository, groupIds.filter((groupId) => groupId !== id));
       }),
       groups: groups.filter((group) => group.id !== id),
-    });
+      stashGroups: stashGroups.filter(({ groupId }) => groupId !== id),
+    }));
+  }
+
+  /** The stash groups of one group of repositories, or all of them without `groupId`. */
+  async listStashGroups(groupId) {
+    await this.list();
+    return this.#data.stashGroups.filter(
+      (stashGroup) => groupId === undefined || stashGroup.groupId === groupId,
+    );
+  }
+
+  async getStashGroup(id) {
+    return (await this.listStashGroups()).find((stashGroup) => stashGroup.id === id) ?? null;
+  }
+
+  /** Ties stashes together. `entries` is a list of `{ repositoryId, hash }`. */
+  async addStashGroup({
+    groupId,
+    message = null,
+    branch = null,
+    createdAt = new Date().toISOString(),
+    entries,
+  }) {
+    const stashGroup = { id: createStashGroupId(), groupId, message, branch, createdAt, entries };
+    await this.list();
+    await this.#save(({ stashGroups }) => ({ stashGroups: [...stashGroups, stashGroup] }));
+    return stashGroup;
+  }
+
+  /** Replaces a stash group's entries. One left with none is removed. */
+  async updateStashGroup(id, entries) {
+    if (entries.length === 0) {
+      await this.removeStashGroup(id);
+      return;
+    }
+    await this.list();
+    await this.#save(({ stashGroups }) => ({
+      stashGroups: stashGroups.map((stashGroup) =>
+        stashGroup.id === id ? { ...stashGroup, entries } : stashGroup,
+      ),
+    }));
+  }
+
+  /** Forgets a stash group. The git stashes in it are left as they are. */
+  async removeStashGroup(id) {
+    await this.list();
+    await this.#save(({ stashGroups }) => ({
+      stashGroups: stashGroups.filter((stashGroup) => stashGroup.id !== id),
+    }));
   }
 
   /** Puts a repository in exactly these groups. An empty list leaves it ungrouped. */
@@ -261,17 +327,34 @@ export class RepositoryStore {
 
   async #load() {
     try {
-      const { repositories, groups = [] } = JSON.parse(await fs.readFile(this.#filePath, 'utf8'));
-      return { repositories: repositories.map(normalize), groups };
+      const {
+        repositories,
+        groups = [],
+        stashGroups = [],
+      } = JSON.parse(await fs.readFile(this.#filePath, 'utf8'));
+      return { repositories: repositories.map(normalize), groups, stashGroups };
     } catch (error) {
-      if (error.code === 'ENOENT') return { repositories: [], groups: [] };
+      if (error.code === 'ENOENT') return { repositories: [], groups: [], stashGroups: [] };
       throw error;
     }
   }
 
-  /** Writes the given parts of the data, keeping the rest as it is. */
-  async #save(changes) {
-    const data = { ...this.#data, ...changes };
+  /**
+   * Writes the given parts of the data, keeping the rest as it is. `changes` can be a
+   * function of the data, for a change that builds on what is there. Writes take turns, as
+   * merely listing a mono repo's stashes can tidy its stash groups while something else
+   * is being saved.
+   */
+  #save(changes) {
+    const saving = this.#lastSave.then(() => this.#write(changes));
+    this.#lastSave = saving.catch(() => {});
+    return saving;
+  }
+
+  async #write(changes) {
+    this.#data ??= await this.#load();
+    const changed = typeof changes === 'function' ? changes(this.#data) : changes;
+    const data = { ...this.#data, ...changed };
     await fs.mkdir(path.dirname(this.#filePath), { recursive: true });
     // Write then rename, so a crash can never leave a half-written file.
     const temporaryPath = `${this.#filePath}.tmp`;

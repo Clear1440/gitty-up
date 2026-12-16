@@ -1,0 +1,15 @@
+.repositories {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.dots {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+}
+
+.warning {
+  color: var(--color-warning);
+}

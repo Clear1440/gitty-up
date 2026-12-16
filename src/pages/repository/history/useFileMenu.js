@@ -100,17 +100,12 @@ export function useFileMenu() {
         onClick: () => run('discard', { paths }),
       },
       ignoreItem(files),
-      // Stashes are kept to each repository on its own, so a mono repo has none.
-      ...(repository.isMono
-        ? []
-        : [
-            {
-              key: 'stash',
-              label: files.length === 1 ? 'Stash file…' : `Stash ${paths.length} files…`,
-              disabled: blocked,
-              onClick: () => openDialog('stash', { paths }),
-            },
-          ]),
+      {
+        key: 'stash',
+        label: files.length === 1 ? 'Stash file…' : `Stash ${paths.length} files…`,
+        disabled: blocked,
+        onClick: () => openDialog('stash', { paths }),
+      },
       { type: 'divider' },
       ...copyItems(files),
     ];

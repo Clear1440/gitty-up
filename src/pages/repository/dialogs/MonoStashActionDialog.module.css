@@ -1,0 +1,5 @@
+.elsewhere {
+  flex: none;
+  color: var(--color-warning);
+  white-space: nowrap;
+}

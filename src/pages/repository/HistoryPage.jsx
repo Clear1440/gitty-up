@@ -57,6 +57,7 @@ import { VirtualRows } from './history/VirtualRows.jsx';
 import { WorkingTreePane } from './history/WorkingTreePane.jsx';
 import { useRepositoryContext } from './RepositoryContext.js';
 import { StatusHelper } from './StatusHelper.js';
+import { StashBranchWarning, StashRepositoryDots } from './StashRepositories.jsx';
 import { useStashMenu } from './useStashMenu.js';
 import styles from './HistoryPage.module.css';
 
@@ -310,6 +311,26 @@ function UncommittedRow({ graphRow, columnCount, fileCount, selected, onSelect, 
   );
 }
 
+/**
+ * What goes in the SHA column for a stash: git's name for it, or for a mono repo's grouped
+ * stash, which has one in each repository, a dot for each of them.
+ */
+function StashName({ stash }) {
+  if (stash.isGroup) {
+    return (
+      <span className={styles.hash}>
+        <StashRepositoryDots stash={stash}>{stash.repositories.length}</StashRepositoryDots>
+      </span>
+    );
+  }
+  const { ref, hash } = stash.repositories?.[0] ?? stash;
+  return (
+    <code className={styles.hash} title={hash}>
+      {ref}
+    </code>
+  );
+}
+
 /** A stash, drawn as a short branch off the commit it was made on. */
 function StashRow({ entry, graphRow, columnCount, selected, onSelect, searchState }) {
   const { stash } = entry;
@@ -335,12 +356,13 @@ function StashRow({ entry, graphRow, columnCount, selected, onSelect, searchStat
         title={stash.message}
         aria-pressed={selected}
       >
-        {stash.message}
+        {stash.repository && (
+          <RepositoryTag name={stash.repository} className={styles.repository} />
+        )}
+        {stash.message} <StashBranchWarning stash={stash} />
       </button>
       <RelativeTime className={styles.time} date={stash.date} />
-      <code className={styles.hash} title={stash.hash}>
-        {stash.ref}
-      </code>
+      <StashName stash={stash} />
     </MenuRow>
   );
 }

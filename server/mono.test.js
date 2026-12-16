@@ -590,7 +590,7 @@ describe('branch actions', () => {
   });
 });
 
-describe('merging and stashing', () => {
+describe('merging', () => {
   const members = () => [mono.api, mono.web, mono.docs];
 
   it('merges a branch into every member', async () => {
@@ -731,21 +731,6 @@ describe('merging and stashing', () => {
     const { conflicted } = await getStatus();
     expect(conflicted.map(({ path: conflictedPath }) => conflictedPath)).toEqual(['web/readme.txt']);
     expect(await fs.readFile(path.join(mono.web.work, 'readme.txt'), 'utf8')).toContain('<<<<<<<');
-  });
-
-  it('refuses every stash action and lists no stashes', async () => {
-    await fs.writeFile(path.join(mono.api.work, 'readme.txt'), 'api\n');
-    git(mono.api.work, 'stash', 'push', '--message', 'Own tab');
-    await fs.writeFile(path.join(mono.web.work, 'readme.txt'), 'web\n');
-
-    expect((await request('GET', `${mono.route}/stashes`)).body).toEqual([]);
-    for (const route of ['/stash', '/stash/pop', '/stash/apply', '/stash/drop']) {
-      const { status } = await request('POST', `${mono.route}${route}`, { ref: 'stash@{0}' });
-      expect(status).toBe(400);
-    }
-    expect(git(mono.api.work, 'stash', 'list')).toContain('Own tab');
-    const { unstaged } = await getStatus();
-    expect(unstaged.map(({ path: file }) => file)).toContain('web/readme.txt');
   });
 
   it('shows no reflog, as each repository keeps its own', async () => {

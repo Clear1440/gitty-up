@@ -546,6 +546,7 @@ describe('MCP server', () => {
     it('stashes and restores changes', async () => {
       await fs.writeFile(path.join(work, 'readme.txt'), 'one\nstashed\n');
       const saved = await callTool('stash_save', { repository: repositoryId, message: 'wip' });
+      expect(saved.value.done).toBe('Done.');
       expect(saved.value.state.changeCount).toBe(0);
       const popped = await callTool('stash_pop', { repository: repositoryId });
       expect(popped.value.state.changeCount).toBe(1);

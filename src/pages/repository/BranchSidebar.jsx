@@ -193,15 +193,15 @@ export function BranchSidebar({ resizeHandle }) {
       label: `Remote (${remote.length})`,
       children: renderBranches(remote, 'remote'),
     },
-    // Tags, stashes and worktrees stay with each repository's own tab in a mono repo.
+    {
+      key: 'stashes',
+      label: `Stashes (${stashes.length})`,
+      children: <StashList stashes={stashes} />,
+    },
+    // Tags and worktrees stay with each repository's own tab in a mono repo.
     ...(repository.isMono
       ? []
       : [
-          {
-            key: 'stashes',
-            label: `Stashes (${stashes.length})`,
-            children: <StashList stashes={stashes} />,
-          },
           {
             key: 'tags',
             label: `Tags (${tags.length})`,

@@ -13,6 +13,20 @@ what it holds.
 A stash's menu has **Apply and keep stash**, **Pop (apply and remove)**, **Save as patch…** and
 **Delete…**.
 
+### Stashes in a mono repo
+
+In a [mono repo](Mono-Repos.md), **Stash** makes one stash of the changes in all of its repositories.
+Stashes made in a repository's own tab or a terminal are listed too, marked with their repository.
+
+- **Pop** applies the stash everywhere before removing any of it. If one repository conflicts, the
+  whole stash is kept.
+- **Only one repository:** open a stash and pick a repository at its top to apply, pop or delete just
+  that part. The rest stays.
+- **Another branch:** a warning marks a stash with a repository that has since switched branch.
+  Restoring it asks first, and can leave that repository out.
+- **Group with other stashes…** in a stash's menu ties it to ones from other repositories. **Ungroup**
+  takes them apart again. Neither changes the stashes themselves.
+
 ## Tags
 
 A tag names a commit for good, usually a release. Right-click a commit and choose **Create tag…**.

@@ -1,14 +1,38 @@
 import { Flex, Input } from 'antd';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ActionDialog } from '../../../components/ActionDialog.jsx';
 import { Field, Outcome } from '../../../components/Field.jsx';
 import { TextHelper } from '../../../utils/TextHelper.js';
 import { useRepositoryContext } from '../RepositoryContext.js';
+import { RepositoryTag } from '../RepositoryTag.jsx';
+import { StashHelper } from '../StashHelper.js';
 import { StatusHelper } from '../StatusHelper.js';
+
+/** Says which of a mono repo's repositories the stash is made in. */
+function StashedIn({ repositories }) {
+  const isShared = repositories.length > 1;
+  return (
+    <Outcome>
+      {isShared ? 'Makes one stash across' : 'Makes a stash in'}{' '}
+      {repositories.map(({ id, name }) => (
+        <Fragment key={id}>
+          <RepositoryTag name={name} />{' '}
+        </Fragment>
+      ))}
+      {isShared && (
+        <>
+          <br />
+          Each repository keeps its own git stash, under this message.
+        </>
+      )}
+    </Outcome>
+  );
+}
 
 /** Stashes every change, or with `paths` just those files. */
 export function StashDialog({ paths, onClose }) {
-  const { repository, status, run } = useRepositoryContext();
+  const { status, run } = useRepositoryContext();
+  const repositories = status.mono ? StashHelper.repositoriesToStash(status.mono, paths) : [];
   const fileCount = paths ? paths.length : StatusHelper.countChangedFiles(status);
   const [message, setMessage] = useState('');
 
@@ -20,13 +44,11 @@ export function StashDialog({ paths, onClose }) {
           : 'Stash changes'
       }
       okText="Stash"
-      onSubmit={() => run('stash', { message, paths })}
+      onSubmit={() => run('stash', { message, paths, repositoryCount: repositories.length })}
       onClose={onClose}
     >
-      {repository.isMono && (
-        <p>Each repository with changes keeps its own stash, under this message.</p>
-      )}
       <Flex vertical gap={12}>
+        {repositories.length > 0 && <StashedIn repositories={repositories} />}
         <Field label="Message (optional)" hint="A note to recognize this stash by later.">
           <Input
             autoFocus
