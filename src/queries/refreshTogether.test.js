@@ -90,4 +90,14 @@ describe('refreshTogether', () => {
     expect(queryClient.getQueryData(KEY)).toEqual(THREE_PAGES);
     expect(queryClient.getQueryState(KEY).isInvalidated).toBe(true);
   });
+
+  it('drops what it read when a newer git action has taken over', async () => {
+    const readPages = async () => ({ pages: [['A']], pageParams: [0] });
+    queryClient.setQueryData(KEY, THREE_PAGES);
+    show({ queryFn: async () => ['unused'], meta: { readPages } });
+
+    await refreshTogether(queryClient, ['repo'], { isSuperseded: () => true });
+
+    expect(queryClient.getQueryData(KEY)).toEqual(THREE_PAGES);
+  });
 });
