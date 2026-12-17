@@ -142,7 +142,9 @@ function TextDiffView({ file }) {
           )}
         </div>
       )}
-      <DiffScroller ref={scrollerRef}>{renderContent()}</DiffScroller>
+      <DiffScroller ref={scrollerRef} showRuler={fullFile}>
+        {renderContent()}
+      </DiffScroller>
     </div>
   );
 }
