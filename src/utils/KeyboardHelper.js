@@ -38,6 +38,19 @@ export class KeyboardHelper {
   }
 
   /**
+   * Whether a modal dialog is open on screen. Ant Design leaves closed modals in the DOM
+   * with `display: none` on `.ant-modal-wrap` unless `destroyOnHidden` is set, so hidden
+   * ones must not block global shortcuts.
+   */
+  static hasOpenModal(root = document) {
+    return [...root.querySelectorAll('.ant-modal')].some((modal) => {
+      if (modal.style?.display === 'none') return false;
+      const wrap = modal.closest?.('.ant-modal-wrap');
+      return !wrap || wrap.style?.display !== 'none';
+    });
+  }
+
+  /**
    * -1 for Arrow Up and 1 for Arrow Down, pressed alone, or 0 for anything else. These
    * step through lists of files and commits.
    */

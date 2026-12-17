@@ -294,6 +294,8 @@ export function useGitActions(repositoryId) {
   const mutationKey = mutationKeys.gitAction(repositoryId);
   /** Takes back one step from a toast's Undo button. Set below, once `run` exists. */
   const undoRef = useRef(null);
+  /** Non-undo commands still running git (before onSuccess/onError records their undo step). */
+  const runningCommands = useRef(new Set());
 
   // A mono repo's actions land in its members, which have tabs of their own.
   const affectedKey = MonoIdHelper.isMonoId(repositoryId)
@@ -308,26 +310,45 @@ export function useGitActions(repositoryId) {
     // another branch does by switching first, and flash that on screen. This runs as soon as
     // the action is asked for, even when it has to wait its turn.
     onMutate: async ({ name, input, isUndo }) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.status(repositoryId) });
-      const cached = queryClient.getQueryData(queryKeys.status(repositoryId));
-      // Undoing "stage all" or "unstage all" takes back exactly the files it touched, so
-      // it needs them as they are now rather than as of the last read.
-      const touchesEverything = (name === 'stage' || name === 'unstage') && !input?.paths;
-      if (isUndo || !touchesEverything) {
-        const predicted = predictStatus(cached, name, input);
-        if (predicted) queryClient.setQueryData(queryKeys.status(repositoryId), predicted);
-        return { statusBefore: cached };
+      // Registered synchronously so a Ctrl+Z pressed mid-flight waits for this action to record.
+      let finishCommand;
+      if (!isUndo) {
+        let resolve;
+        const promise = new Promise((done) => {
+          resolve = done;
+        });
+        runningCommands.current.add(promise);
+        finishCommand = (ok) => {
+          runningCommands.current.delete(promise);
+          resolve(ok);
+        };
       }
-      const statusBefore = await queryClient
-        .fetchQuery({ ...statusQuery(repositoryId), staleTime: 0 })
-        .catch(() => cached);
-      return { statusBefore };
+      try {
+        await queryClient.cancelQueries({ queryKey: queryKeys.status(repositoryId) });
+        const cached = queryClient.getQueryData(queryKeys.status(repositoryId));
+        // Undoing "stage all" or "unstage all" takes back exactly the files it touched, so
+        // it needs them as they are now rather than as of the last read.
+        const touchesEverything = (name === 'stage' || name === 'unstage') && !input?.paths;
+        if (isUndo || !touchesEverything) {
+          const predicted = predictStatus(cached, name, input);
+          if (predicted) queryClient.setQueryData(queryKeys.status(repositoryId), predicted);
+          return { statusBefore: cached, finishCommand };
+        }
+        const statusBefore = await queryClient
+          .fetchQuery({ ...statusQuery(repositoryId), staleTime: 0 })
+          .catch(() => cached);
+        return { statusBefore, finishCommand };
+      } catch (error) {
+        finishCommand?.(false);
+        throw error;
+      }
     },
     mutationFn: ({ name, input }) => GIT_ACTIONS[name].run(repositoryId, input),
     onSuccess: (result, { name, input, isUndo }, context) => {
       const step = isUndo
         ? null
         : recordAction(repositoryId, name, input, context?.statusBefore, result);
+      context?.finishCommand?.(true);
       // Many actions run with no input, such as a plain push, and messages read from it.
       const text =
         describeAllResolved(name, input, context?.statusBefore) ??
@@ -351,9 +372,10 @@ export function useGitActions(repositoryId) {
       // A retry that worked has dealt with whatever this action last left unfinished.
       notification.destroy(partialKey(repositoryId, name));
     },
-    onError: (error, { name, input, isUndo, handledCodes = [] }) => {
+    onError: (error, { name, input, isUndo, handledCodes = [] }, context) => {
       // A failed merge or pull can still have moved things, so earlier steps may no longer apply.
       if (!isUndo) recordFailedAction(repositoryId, name);
+      context?.finishCommand?.(false);
       const { title } = GIT_ACTIONS[name];
       // The caller asked to deal with this one itself, as it has a question to ask.
       if (handledCodes.includes(error.code)) return;
@@ -445,7 +467,24 @@ export function useGitActions(repositoryId) {
   );
 
   /** Takes this repository's latest undo step, or null. See undoHistory.js. */
-  const takeUndo = useCallback(() => takeUndoStep(repositoryId), [repositoryId]);
+  const takeUndo = useCallback(
+    (matches) => takeUndoStep(repositoryId, matches),
+    [repositoryId],
+  );
+
+  /**
+   * Waits for any queued non-undo actions to finish git and record their undo steps,
+   * without waiting for their follow-up refresh. Resolves false if any of them failed.
+   */
+  const waitForCommands = useCallback(async () => {
+    let allSucceeded = true;
+    while (runningCommands.current.size > 0) {
+      const batch = [...runningCommands.current];
+      const outcomes = await Promise.all(batch);
+      if (outcomes.some((ok) => !ok)) allSucceeded = false;
+    }
+    return allSucceeded;
+  }, []);
 
   // An Undo button on a toast takes back that one action, if Ctrl+Z hasn't already.
   useEffect(() => {
@@ -465,6 +504,7 @@ export function useGitActions(repositoryId) {
     run,
     attempt,
     takeUndo,
+    waitForCommands,
     pendingAction: pendingActions[0]?.name ?? null,
     isBusy: pendingActions.length > 0,
     /**

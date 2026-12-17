@@ -81,6 +81,7 @@ export function ChangelogDialog({ open, title = "What's new", releases, current,
         </Button>
       }
       className={styles.dialog}
+      destroyOnHidden
     >
       <div className={styles.body}>
         {releases.length > 0 ? (

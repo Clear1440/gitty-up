@@ -249,7 +249,7 @@ export function TabBar({ activeRepositoryId, isSettings = false }) {
   const reopenLastClosed = useEffectEvent(() => handleReopen());
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (document.querySelector('.ant-modal')) return;
+      if (KeyboardHelper.hasOpenModal()) return;
       if (KeyboardHelper.isCloseTabShortcut(event)) {
         event.preventDefault();
         closeActiveTab();
@@ -259,7 +259,7 @@ export function TabBar({ activeRepositoryId, isSettings = false }) {
       }
     };
     const handleCloseRequest = () => {
-      if (!document.querySelector('.ant-modal')) closeActiveTab();
+      if (!KeyboardHelper.hasOpenModal()) closeActiveTab();
     };
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener(CLOSE_TAB_EVENT, handleCloseRequest);

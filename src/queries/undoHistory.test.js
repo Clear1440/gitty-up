@@ -118,6 +118,12 @@ describe('the history', () => {
     expect(takeUndoStep('two')).toBeNull();
     expect(takeUndoStep('one')).not.toBeNull();
   });
+
+  it('leaves the top step in place when a filter turns it down', () => {
+    recordAction('repo', 'commit', { message: 'x' }, status());
+    expect(takeUndoStep('repo', (step) => step.kind === 'actions')).toBeNull();
+    expect(takeUndoStep('repo')).toEqual({ kind: 'commit' });
+  });
 });
 
 describe('taking back a discard', () => {

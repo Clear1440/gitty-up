@@ -547,7 +547,7 @@ export function HistoryPage() {
         KeyboardHelper.hasCommandKey(event) &&
         !event.shiftKey &&
         !event.altKey;
-      if (!isFind || document.querySelector('.ant-modal')) return;
+      if (!isFind || KeyboardHelper.hasOpenModal()) return;
       event.preventDefault();
       setSearch((current) => ({ ...current, open: true, focusRequest: current.focusRequest + 1 }));
     };
@@ -676,7 +676,7 @@ export function HistoryPage() {
     if (step === 0 || event.defaultPrevented || KeyboardHelper.isTyping(event)) return;
     const inList = scrollAreaRef.current?.contains(event.target);
     if (!inList && event.target !== document.body) return;
-    if (document.querySelector('.ant-modal') || event.target.closest?.('[role="menu"]')) return;
+    if (KeyboardHelper.hasOpenModal() || event.target.closest?.('[role="menu"]')) return;
 
     if (rows.length === 0) return;
     event.preventDefault();

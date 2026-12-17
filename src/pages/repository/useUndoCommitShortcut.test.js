@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isUndoCommitKey, whyCommitUndoIsBlocked } from './useUndoCommitShortcut.js';
+import {
+  canUndoWhilePending,
+  isQueueableUndoStep,
+  isUndoCommitKey,
+  whyCommitUndoIsBlocked,
+} from './useUndoCommitShortcut.js';
 
 const page = { closest: () => null };
 const field = { closest: () => ({}) };
@@ -35,5 +40,48 @@ describe('whyCommitUndoIsBlocked', () => {
       'conflicts',
     );
     expect(whyCommitUndoIsBlocked({ operation: null, conflicted: [] })).toBeNull();
+  });
+});
+
+describe('canUndoWhilePending', () => {
+  it('allows undo when idle or when only queueable file actions are pending', () => {
+    expect(canUndoWhilePending([])).toBe(true);
+    expect(canUndoWhilePending([{ name: 'stage', input: { paths: ['a.js'] } }])).toBe(true);
+    expect(
+      canUndoWhilePending([
+        { name: 'stage', input: { paths: ['a.js'] } },
+        { name: 'discard', input: { paths: ['b.js'] } },
+      ]),
+    ).toBe(true);
+  });
+
+  it('blocks undo while a non-queueable action is pending', () => {
+    expect(canUndoWhilePending([{ name: 'stage' }])).toBe(false);
+    expect(canUndoWhilePending([{ name: 'commit', input: { message: 'x' } }])).toBe(false);
+    expect(
+      canUndoWhilePending([
+        { name: 'stage', input: { paths: ['a.js'] } },
+        { name: 'fetch' },
+      ]),
+    ).toBe(false);
+  });
+});
+
+describe('isQueueableUndoStep', () => {
+  it('is true only for action steps whose actions can queue behind file changes', () => {
+    expect(
+      isQueueableUndoStep({
+        kind: 'actions',
+        actions: [{ name: 'unstage', input: { paths: ['a.js'] } }],
+      }),
+    ).toBe(true);
+    expect(
+      isQueueableUndoStep({
+        kind: 'actions',
+        actions: [{ name: 'restoreFiles', input: { files: [] } }],
+      }),
+    ).toBe(false);
+    expect(isQueueableUndoStep({ kind: 'commit' })).toBe(false);
+    expect(isQueueableUndoStep(null)).toBe(false);
   });
 });

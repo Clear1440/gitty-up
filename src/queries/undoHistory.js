@@ -176,9 +176,12 @@ export function recordFailedAction(repositoryId, name) {
   if (!KEEPS_HISTORY.has(name)) historyOf(repositoryId).length = 0;
 }
 
-/** Takes the latest step off the history, or null when there is none. */
-export function takeUndoStep(repositoryId) {
-  return historyOf(repositoryId).pop() ?? null;
+/** Takes the latest step off the history, or null when there is none or `matches` turns it down. */
+export function takeUndoStep(repositoryId, matches) {
+  const history = historyOf(repositoryId);
+  if (history.length === 0) return null;
+  if (matches && !matches(history.at(-1))) return null;
+  return history.pop();
 }
 
 /** For tests: forgets every repository's history. */
