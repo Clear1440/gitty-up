@@ -113,6 +113,20 @@ describe('KeyboardHelper', () => {
     expect(KeyboardHelper.isReopenTabShortcut({ key: 't', ctrlKey: true })).toBe(false);
     expect(KeyboardHelper.isReopenTabShortcut({ key: 'T', shiftKey: true })).toBe(false);
   });
+
+  it('ignores hidden Ant Design modals left in the DOM after closing', () => {
+    const modal = (wrapDisplay = '', modalDisplay = '') => ({
+      style: { display: modalDisplay },
+      closest: (selector) => (selector === '.ant-modal-wrap' ? { style: { display: wrapDisplay } } : null),
+    });
+    const rootOf = (modals) => ({ querySelectorAll: () => modals });
+
+    expect(KeyboardHelper.hasOpenModal(rootOf([]))).toBe(false);
+    expect(KeyboardHelper.hasOpenModal(rootOf([modal('none')]))).toBe(false);
+    expect(KeyboardHelper.hasOpenModal(rootOf([modal('', 'none')]))).toBe(false);
+    expect(KeyboardHelper.hasOpenModal(rootOf([modal('')]))).toBe(true);
+    expect(KeyboardHelper.hasOpenModal(rootOf([modal('none'), modal('')]))).toBe(true);
+  });
 });
 
 describe('TimeHelper', () => {
