@@ -139,8 +139,11 @@ function ChangeRuler({ scrollerRef, contentRef }) {
   );
 }
 
-/** What a diff scrolls in, with a ruler of its changes beside it. `ref` is the scroller. */
-export function DiffScroller({ ref, children }) {
+/**
+ * What a diff scrolls in. `ref` is the scroller. With `showRuler` it has a ruler of its
+ * changes beside it, for whole files: a diff of just the hunks is nearly all changes.
+ */
+export function DiffScroller({ ref, showRuler = false, children }) {
   const ownRef = useRef(null);
   const scrollerRef = ref ?? ownRef;
   const contentRef = useRef(null);
@@ -150,7 +153,7 @@ export function DiffScroller({ ref, children }) {
       <div ref={scrollerRef} className={styles.scroller}>
         <div ref={contentRef}>{children}</div>
       </div>
-      <ChangeRuler scrollerRef={scrollerRef} contentRef={contentRef} />
+      {showRuler && <ChangeRuler scrollerRef={scrollerRef} contentRef={contentRef} />}
     </div>
   );
 }

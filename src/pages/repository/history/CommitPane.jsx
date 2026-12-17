@@ -48,7 +48,7 @@ function CommitTextDiff({ hash, file }) {
       <div className={styles.toolbar}>
         <DiffViewToggle view={view} onChange={changeView} />
       </div>
-      <DiffScroller>{renderContent()}</DiffScroller>
+      <DiffScroller showRuler={fullFile}>{renderContent()}</DiffScroller>
     </>
   );
 }

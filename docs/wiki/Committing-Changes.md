@@ -35,8 +35,9 @@ A staged file's diff works the same way in reverse.
 | **Inline** / **Split** | Show old and new together, or side by side                              |
 | **Ignore whitespace** | Hides changes to spaces and tabs. Only whole files can be staged while it is on, as the lines shown no longer match the file |
 
-The strip beside the scrollbar marks where the changes are, deletions on its left and additions on
-its right. Click a mark to go to that change, or use the arrows at either end to step through them.
+In **Full** view, the strip beside the scrollbar marks where the changes are, deletions on its left
+and additions on its right. Click a mark to go to that change, or use the arrows at either end to
+step through them.
 
 Words with a stronger color are the ones that changed in an edited line. Lines that were only added
 or only deleted have no such words, as everything in them changed.

@@ -42,6 +42,12 @@
   border-radius: 1px;
 }
 
+/* Faded, so as not to draw the eye from the diff itself. */
+.deletedMark,
+.addedMark {
+  opacity: 0.45;
+}
+
 .deletedMark {
   left: 2px;
   background: var(--color-danger);
