@@ -6,6 +6,8 @@ version's section.
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-17
+
 ### Changed
 
 - **The map of changes beside a diff shows only in Full view**, where it helps to find them, and its
